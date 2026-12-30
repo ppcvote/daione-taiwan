@@ -38,7 +38,7 @@ export default defineConfig({
             handler: "CacheFirst",
             options: {
               cacheName: "offline-prep-data",
-              expiration: { maxEntries: 80 },
+              expiration: { maxEntries: 160 },
             },
           },
         ],

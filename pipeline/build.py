@@ -11,6 +11,7 @@ app/public/handbooks/.
 
 from __future__ import annotations
 
+import argparse
 import csv
 import hashlib
 import io
@@ -25,6 +26,8 @@ import zipfile
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote
+
+from basemap import build_basemap
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "pipeline" / "raw"
@@ -529,9 +532,18 @@ def fetch_all(retrieved: str) -> dict:
         for slug in FLOOD_COUNTIES:
             grab(f"flood-fhy-{slug}", [base + f"{slug}-SHP.zip"], f"flood-fhy-{slug}.zip", timeout=120)
 
-    # Air-raid county files
+    # Air-raid county files. Alternate URLs are the same agency's official files
+    # listed on data.gov.tw or the county open-data portal.
+    air_raid_alt = {
+        "37544": [
+            "https://opendata.yunlin.gov.tw/Common/OpenDataFileHit.ashx?fsn=903FFD7658D30967",
+        ],
+        "122729": [
+            "https://ws-tm.cyhg.gov.tw/001/Upload/1330/relfile/13620/252901/fc53db76-3b96-4f07-8fcf-da8233401d93.csv",
+        ],
+    }
     for nid, county, agency in AIR_RAID:
-        urls = origin_urls(nid) + quality_urls(nid, prefer=("csv", "json"))
+        urls = origin_urls(nid) + air_raid_alt.get(nid, []) + quality_urls(nid, prefer=("csv", "json"))
         # keep a stable extension; parser sniffs content
         grab(f"airraid-{nid}", urls, f"airraid-{nid}.bin", timeout=90)
 
@@ -1206,6 +1218,47 @@ def compact_point(rec: dict) -> dict:
     return out
 
 
+def quarantine_county_mismatches(records: list[dict], quarantined: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Move points far outside their named county into quarantine.
+
+    Official source coordinates are kept as published. A point is not moved.
+    It is withheld from the map when it lies more than 8 km outside the
+    official county polygon named on the record.
+    """
+    path = OUT / "boundary-county.geojson"
+    if not path.exists():
+        return records, quarantined
+    from shapely.geometry import Point, shape
+    from shapely.validation import make_valid
+
+    polys = {}
+    for feat in json.loads(path.read_text(encoding="utf-8")).get("features") or []:
+        name = ((feat.get("properties") or {}).get("COUNTYNAME") or "").replace("台", "臺")
+        if name:
+            polys[name] = make_valid(shape(feat["geometry"]))
+    names = sorted(polys, key=len, reverse=True)
+    kept = []
+    moved = 0
+    for rec in records:
+        county = (rec.get("county") or "").replace("台", "臺")
+        match = next((name for name in names if county == name or county.startswith(name)), "")
+        lon, lat = rec.get("lon"), rec.get("lat")
+        if not match or lon is None or lat is None:
+            kept.append(rec)
+            continue
+        dist_m = polys[match].distance(Point(float(lon), float(lat))) * 111000
+        if dist_m > 8000:
+            bad = dict(rec)
+            bad["coordQuality"] = "county_mismatch"
+            quarantined.append(bad)
+            moved += 1
+        else:
+            kept.append(rec)
+    if moved:
+        log(f"  county mismatch quarantined: {moved}")
+    return kept, quarantined
+
+
 def bundle_points(name: str, records: list[dict], quarantined: list[dict], sources: dict) -> dict:
     for rec in records:
         src = rec.get("source")
@@ -1236,14 +1289,21 @@ def bundle_points(name: str, records: list[dict], quarantined: list[dict], sourc
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--skip-fetch", action="store_true", help="reuse cached downloads and the previous fetch report")
+    args = parser.parse_args()
     retrieved_dt = now_taipei()
     retrieved = retrieved_dt.strftime("%Y-%m-%d")
-    version = retrieved_dt.strftime("%Y.%m.%d") + "-1"
+    version = retrieved_dt.strftime("%Y.%m.%d") + "-4"
     WORK.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
 
     log("== fetch ==")
-    report = fetch_all(retrieved)
+    if args.skip_fetch and (WORK / "fetch-report.json").exists():
+        report = json.loads((WORK / "fetch-report.json").read_text(encoding="utf-8"))
+        log("skip fetch; using cached report")
+    else:
+        report = fetch_all(retrieved)
 
     log("== normalize points ==")
     shelters, shelter_bad = build_shelters(report, retrieved)
@@ -1252,6 +1312,19 @@ def main() -> int:
     fire, fire_bad, fire_note = build_fire(report, retrieved)
     eoc, eoc_bad = build_eoc(report, retrieved)
     police, police_bad, police_note = build_police(report, retrieved)
+
+    log("== boundaries and hazards ==")
+    boundary_counts = build_boundaries(report, retrieved)
+    hazard_counts = build_hazard_polygons(report, retrieved)
+    flood_counts = build_flood(report, retrieved)
+
+    log("== county coordinate check ==")
+    shelters, shelter_bad = quarantine_county_mismatches(shelters, shelter_bad)
+    airraid, airraid_bad = quarantine_county_mismatches(airraid, airraid_bad)
+    aed, aed_bad = quarantine_county_mismatches(aed, aed_bad)
+    fire, fire_bad = quarantine_county_mismatches(fire, fire_bad)
+    eoc, eoc_bad = quarantine_county_mismatches(eoc, eoc_bad)
+    police, police_bad = quarantine_county_mismatches(police, police_bad)
 
     sources = {}
     layers = {
@@ -1264,15 +1337,13 @@ def main() -> int:
     }
     write_json(OUT / "sources.json", sources)
 
-    log("== boundaries and hazards ==")
-    boundary_counts = build_boundaries(report, retrieved)
-    hazard_counts = build_hazard_polygons(report, retrieved)
-    flood_counts = build_flood(report, retrieved)
-
     log("== handbook text for search ==")
     docs = handbook_search_docs(retrieved)
     docs_path = OUT / "handbook-pages.json"
     write_json(docs_path, {"count": len(docs), "pages": docs})
+
+    log("== offline basemap ==")
+    basemap_info = build_basemap()
 
     files = []
     for path in sorted(OUT.glob("*")):
@@ -1316,6 +1387,7 @@ def main() -> int:
         "files": files,
         "handbooks": handbook_files,
         "totalDataBytes": sum(f["bytes"] for f in files),
+        "basemap": basemap_info,
         "layerSources": {
             "boundary-county": {"agency": "內政部國土測繪中心", "datasetId": "7442", "retrievedAt": retrieved, "license": LICENSE},
             "boundary-town": {"agency": "內政部國土測繪中心", "datasetId": "7441", "retrievedAt": retrieved, "license": LICENSE},
@@ -1323,14 +1395,16 @@ def main() -> int:
             "debris": {"agency": "農業部", "datasetId": "176526", "retrievedAt": retrieved, "license": LICENSE},
             "landslide": {"agency": "農業部", "datasetId": "176528", "retrievedAt": retrieved, "license": LICENSE},
             "flood": {"agency": "經濟部水利署", "datasetId": "25766", "retrievedAt": retrieved, "license": LICENSE, "note": "僅供防災整備，不得作為土地使用管制依據。成果具不確定性。"},
+            "basemap": {"agency": "內政部國土測繪中心", "datasetId": "33384", "retrievedAt": retrieved, "license": LICENSE},
         },
         "notes": [
-            "底圖使用官方行政區界線向量，未快取國土測繪中心 WMTS 圖磚。",
+            "底圖使用官方行政區界線向量。可另下載國土測繪中心臺灣通用電子地圖 MBTiles 裁切檔，未使用 WMTS 圖磚。",
             "村里界為控制手機資料量，簡化容許差約 0.0016 度；縣市與鄉鎮界維持較細。",
             "行政區界與災害潛勢圖層的來源、日期與授權記在 manifest.layerSources，不在每個多邊形重複。",
             "新北市防空資料若經緯度欄互換，以臺灣範圍檢查後改正，並標記 fixed_swapped。",
             "消防單位欄名雖寫 TWD97，若數值落在經緯度範圍則依經緯度處理。",
             "警察所 TWD97 TM2 先以 EPSG:3826 轉換，若結果不在臺灣範圍再試 EPSG:3825。",
+            "座標落在所載縣市界外超過 8 公里的點位移入隔離檔，不改寫原始座標，也不放到地圖上。",
             "淹水潛勢優先使用水利署全國定量情境檔；若該主機無法下載，改用水利署防災資訊網各縣市 SHP 內的 24 小時 350/650 毫米情境圖層。",
             "官方手冊授權待查證：提供原 PDF，搜尋用文字為逐字抽出並標頁碼。",
         ],

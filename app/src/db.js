@@ -33,6 +33,16 @@ export async function idbSet(key, value) {
   });
 }
 
+export async function idbDelete(key) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("kv", "readwrite");
+    tx.objectStore("kv").delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function idbClear() {
   const db = await openDb();
   return new Promise((resolve, reject) => {

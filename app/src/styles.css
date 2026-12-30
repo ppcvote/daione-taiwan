@@ -62,6 +62,8 @@ button, .btn {
   padding: 0.45rem 0.8rem;
 }
 button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+button.danger { background: var(--danger); color: #fff; border-color: transparent; }
+button:disabled { opacity: 0.65; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
@@ -106,6 +108,14 @@ input, select, textarea {
   background: var(--bg);
   padding: 0.4rem 0.6rem;
 }
+input[type="checkbox"], input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  flex: 0 0 22px;
+  padding: 0;
+  accent-color: var(--accent);
+}
 textarea { min-height: 88px; }
 nav.tabs {
   position: fixed;
@@ -126,20 +136,119 @@ nav.tabs button {
   padding: 0.2rem;
 }
 nav.tabs button[aria-current="page"] { background: rgba(255,255,255,0.14); }
-#map { height: min(52dvh, 480px); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); margin-top: 0.45rem; }
-.chips { display: flex; flex-wrap: nowrap; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.35rem; }
-.chips label {
-  display: inline-flex;
-  gap: 0.3rem;
-  align-items: center;
+.banner.compact { font-size: 0.82rem; padding: 0.35rem 0.7rem; }
+body:has(main.map-main) {
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+main.map-main {
+  padding: 0 0 calc(3.6rem + env(safe-area-inset-bottom));
+  max-width: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: calc(100dvh - 8.4rem);
+  display: flex;
+  flex-direction: column;
+}
+.map-shell { position: relative; flex: 1; min-height: 0; height: 100%; }
+.map-toolbar {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 52px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0;
+  background: transparent;
+}
+.map-toolbar button {
   flex: 0 0 auto;
-  white-space: nowrap;
+  min-height: 48px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.16);
+}
+.map-toolbar button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.locate-main { min-width: 7.5rem; font-weight: 700; }
+#map { position: absolute; inset: 0; height: 100%; border-radius: 0; overflow: hidden; border: 0; margin: 0; }
+.locate-fab {
+  position: absolute;
+  right: 12px;
+  top: 42%;
+  z-index: 4;
+  min-width: 118px;
+  min-height: 52px;
+  font-weight: 700;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.28);
+}
+.layer-sheet, .fallback-sheet, .near-sheet, .place-sheet {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  z-index: 5;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 0.25rem 0.6rem;
-  min-height: 40px;
+  border-radius: 14px;
+  padding: 0.7rem;
+  max-height: 34%;
+  overflow: auto;
 }
+.layer-sheet { top: 108px; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; z-index: 6; }
+.layer-sheet label, .kit-check {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  min-height: 44px;
+}
+.kit-check span { flex: 1; line-height: 1.35; }
+.fallback-sheet { top: 108px; max-height: 58%; }
+.near-sheet { left: 8px; right: 8px; bottom: 8px; max-height: 36%; }
+.place-sheet { left: 8px; right: 8px; bottom: 8px; }
+.near-sheet h3 { margin: 0.45rem 0 0.2rem; font-size: 1rem; }
+.near-item {
+  display: grid;
+  width: 100%;
+  text-align: left;
+  gap: 0.1rem;
+  margin: 0.25rem 0;
+  min-height: 48px;
+}
+.map-attr {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 4px;
+  z-index: 3;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.75rem;
+  background: rgba(255,253,248,0.82);
+  border-radius: 8px;
+}
+.near-sheet ~ .map-attr, .place-sheet ~ .map-attr { display: none; }
+.here-marker {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0b57d0;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 4px rgba(11, 87, 208, 0.28);
+}
+.kit-row { border-top: 1px solid var(--line); padding: 0.45rem 0; }
+.kit-row.done span { text-decoration: line-through; color: var(--muted); }
+.kit-meta { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.45rem; margin: 0.3rem 0; }
+.kit-meta label { display: grid; gap: 0.15rem; font-size: 0.9rem; }
+.reminders { background: var(--warn-bg); color: var(--warn); border-radius: 12px; padding: 0.55rem 0.7rem; }
+.choice { border: 1px solid var(--line); border-radius: 12px; padding: 0.5rem 0.7rem; }
+.choice label { min-height: 44px; align-items: center; }
+.choice input[type="radio"] { margin: 0; }
 .result { display: grid; gap: 0.15rem; text-align: left; width: 100%; }
 .quote { border-left: 4px solid var(--accent); padding-left: 0.7rem; }
 .progress { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }

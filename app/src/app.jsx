@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import maplibregl from "maplibre-gl";
-import { GUIDES, KIT_ITEMS } from "./guides.js";
+import { GUIDES } from "./guides.js";
 import { idbClear, idbGet, idbSet } from "./db.js";
 import { buildIndex, searchIndex } from "./search.js";
-import { formatDistance, nearest, recordsToGeoJSON } from "./geo.js";
+import { countyAt, formatDistance, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
+import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
+import { basemapSource, loadPmtiles } from "./basemap.js";
 
 const TABS = [
   ["map", "地圖"],
@@ -40,6 +42,12 @@ const DATA_FILES = [
   "flood-24h650.geojson",
   "handbook-pages.json",
   "sources.json",
+];
+
+const NEAR_KINDS = [
+  ["shelters", "避難收容處所"],
+  ["airraid", "防空避難"],
+  ["aed", "AED"],
 ];
 
 function expandRecord(rec, sources) {
@@ -94,6 +102,14 @@ function daysSince(iso) {
   return (Date.now() - new Date(iso).getTime()) / 86400000;
 }
 
+function locateMessage(err) {
+  if (!err) return "無法取得定位。請改用手動選擇縣市，或在地圖上選點。";
+  if (err.code === 1) return "定位權限被拒絕。定位只在這支手機使用，不會上傳。請改用手動位置或地圖選點。";
+  if (err.code === 2) return "目前無法定位，可能是定位服務關閉或訊號不足。請改用手動位置或地圖選點。";
+  if (err.code === 3) return "定位逾時。請確認定位服務已開啟，或改用手動位置。";
+  return "定位失敗。請改用手動選擇縣市，或在地圖上選點。";
+}
+
 export function App() {
   const [tab, setTab] = useState(route());
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "system");
@@ -114,11 +130,19 @@ export function App() {
   const [pickMode, setPickMode] = useState(false);
   const [handbookHit, setHandbookHit] = useState(null);
   const [estimate, setEstimate] = useState("");
+  const [locateBusy, setLocateBusy] = useState(false);
+  const [locateError, setLocateError] = useState("");
+  const [showFallback, setShowFallback] = useState(false);
+  const [nearSheet, setNearSheet] = useState(false);
+  const [layerPanel, setLayerPanel] = useState(false);
+  const [basemapNote, setBasemapNote] = useState("");
   const pickModeRef = useRef(false);
+  const hereRef = useRef(null);
   const dataRootRef = useRef("/data/");
+  const markerRef = useRef(null);
   const [handbookRoot, setHandbookRoot] = useState("/handbooks/");
   const [nearType, setNearType] = useState("shelters");
-  const [checks, setChecks] = useState({});
+  const [kit, setKit] = useState(defaultKit());
   const [family, setFamily] = useState({
     members: "",
     meet1: "",
@@ -134,7 +158,7 @@ export function App() {
   const [layerOn, setLayerOn] = useState({
     shelters: true,
     airraid: true,
-    aed: false,
+    aed: true,
     fire: false,
     police: false,
     eoc: false,
@@ -180,8 +204,9 @@ export function App() {
           setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
         }
       }
+      const savedKit = await idbGet("kit");
       const savedChecks = await idbGet("checks");
-      if (savedChecks) setChecks(savedChecks);
+      setKit(migrateKit(savedKit, savedChecks));
       const savedFamily = await idbGet("family");
       if (savedFamily) setFamily(savedFamily);
       const cached = await idbGet("bundle");
@@ -192,6 +217,7 @@ export function App() {
         indexRef.current = buildIndex(makeDocs(expanded));
         setReady(true);
       }
+      detectDataRoot().then((root) => { dataRootRef.current = root; }).catch(() => {});
       detectHandbookRoot().then(setHandbookRoot).catch(() => {});
       navigator.storage?.estimate?.().then((e) => {
         if (!e) return;
@@ -205,6 +231,10 @@ export function App() {
   useEffect(() => {
     pickModeRef.current = pickMode;
   }, [pickMode]);
+
+  useEffect(() => {
+    hereRef.current = here;
+  }, [here]);
 
   async function downloadAll() {
     setError("");
@@ -279,10 +309,21 @@ export function App() {
       .sort((a, b) => a.localeCompare(b, "zh-Hant"));
   }, [data, manualCounty]);
 
+  const hereCounty = useMemo(() => {
+    if (!here || !data) return "";
+    return countyAt(data["boundary-county.geojson"], here.lon, here.lat) || manualCounty;
+  }, [here, data, manualCounty]);
+
   useEffect(() => {
     if (tab !== "search" || !indexRef.current) return;
     setResults(searchIndex(indexRef.current, query));
   }, [query, tab, ready]);
+
+  function visibleRecords(key) {
+    const records = data?.[key + ".json"]?.records || [];
+    if (!here) return records;
+    return recordsNear(records, here, hereCounty, key === "airraid" ? 20000 : 30000);
+  }
 
   useEffect(() => {
     if (tab !== "map" || !ready || !mapNode.current || !data) return;
@@ -300,7 +341,10 @@ export function App() {
           layers: [{ id: "bg", type: "background", paint: { "background-color": "#d7e3d4" } }],
         },
         center: [120.96, 23.7],
-        zoom: 7,
+        zoom: 8,
+        minZoom: 6.5,
+        maxZoom: 16,
+        clickTolerance: 16,
         localIdeographFontFamily: '"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif',
         attributionControl: false,
       });
@@ -310,7 +354,7 @@ export function App() {
     }
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     map.on("load", () => {
-      const addLine = (id, file, color) => {
+      const addLine = (id, file, color, width) => {
         const geo = data[file];
         if (!geo) return;
         map.addSource(id, { type: "geojson", data: geo });
@@ -318,45 +362,18 @@ export function App() {
           id,
           type: "line",
           source: id,
-          paint: { "line-color": color, "line-width": id === "county" ? 1.6 : 0.6 },
+          paint: { "line-color": color, "line-width": width },
         });
       };
-      addLine("county", "boundary-county.geojson", "#234338");
-      addLine("town", "boundary-town.geojson", "#6d847a");
-      if (data["boundary-village.geojson"]) {
-        map.addSource("village", { type: "geojson", data: data["boundary-village.geojson"] });
-        map.addLayer({
-          id: "village",
-          type: "line",
-          source: "village",
-          layout: { visibility: layerOn.village ? "visible" : "none" },
-          paint: { "line-color": "#8aa399", "line-width": 0.4 },
-        });
-      }
-      const addFill = (id, file, color) => {
-        const geo = data[file];
-        if (!geo) return;
-        map.addSource(id, { type: "geojson", data: geo });
-        map.addLayer({
-          id,
-          type: "fill",
-          source: id,
-          layout: { visibility: "none" },
-          paint: { "fill-color": color, "fill-opacity": 0.28 },
-        });
-      };
-      addFill("debris", "debris.geojson", "#a16207");
-      addFill("landslide", "landslide.geojson", "#9f1239");
-      addFill("flood350", "flood-24h350.geojson", "#0369a1");
-      addFill("flood650", "flood-24h650.geojson", "#1e3a8a");
+      addLine("county", "boundary-county.geojson", "#234338", 1.8);
+      addLine("town", "boundary-town.geojson", "#6d847a", 0.7);
       for (const [key, , color] of LAYERS) {
-        const records = data[key + ".json"]?.records || [];
         map.addSource(key, {
           type: "geojson",
-          data: recordsToGeoJSON(records),
+          data: recordsToGeoJSON(visibleRecords(key)),
           cluster: true,
-          clusterRadius: 42,
-          clusterMaxZoom: 13,
+          clusterRadius: 48,
+          clusterMaxZoom: 14,
         });
         map.addLayer({
           id: key + "-cluster",
@@ -366,8 +383,8 @@ export function App() {
           layout: { visibility: layerOn[key] ? "visible" : "none" },
           paint: {
             "circle-color": color,
-            "circle-radius": ["step", ["get", "point_count"], 12, 40, 16, 200, 22],
-            "circle-opacity": 0.82,
+            "circle-radius": ["step", ["get", "point_count"], 18, 40, 22, 200, 28],
+            "circle-opacity": 0.86,
           },
         });
         map.addLayer({
@@ -377,9 +394,9 @@ export function App() {
           filter: ["!", ["has", "point_count"]],
           layout: { visibility: layerOn[key] ? "visible" : "none" },
           paint: {
-            "circle-radius": key === "airraid" ? 4 : 6,
+            "circle-radius": key === "airraid" ? 7 : 9,
             "circle-color": color,
-            "circle-stroke-width": 1,
+            "circle-stroke-width": 2,
             "circle-stroke-color": "#ffffff",
           },
         });
@@ -389,24 +406,31 @@ export function App() {
           const source = map.getSource(key);
           if (!feature || clusterId == null || !source?.getClusterExpansionZoom) return;
           source.getClusterExpansionZoom(clusterId).then((zoom) => {
-            map.easeTo({ center: feature.geometry.coordinates, zoom });
+            map.easeTo({ center: feature.geometry.coordinates, zoom: Math.max(zoom, map.getZoom() + 1) });
           }).catch(() => {});
         });
         map.on("click", key, (e) => {
           if (pickModeRef.current) return;
           const id = e.features?.[0]?.properties?.id;
-          const rec = records.find((r) => r.id === id);
+          const rec = (data[key + ".json"]?.records || []).find((r) => r.id === id);
           if (rec) setSelected(rec);
         });
       }
       map.on("click", (e) => {
         if (!pickModeRef.current) return;
-        setHere({ lat: e.lngLat.lat, lon: e.lngLat.lng, label: "地圖選點" });
+        applyHere({ lat: e.lngLat.lat, lon: e.lngLat.lng, label: "地圖選點" }, { zoom: 15 });
         setPickMode(false);
       });
+      if (hereRef.current) {
+        placeMarker(map, hereRef.current);
+        map.jumpTo({ center: [hereRef.current.lon, hereRef.current.lat], zoom: 15 });
+      }
+      restoreBasemap(map).catch(() => {});
     });
     mapRef.current = map;
     return () => {
+      markerRef.current?.remove();
+      markerRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -420,21 +444,97 @@ export function App() {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", layerOn[key] ? "visible" : "none");
       }
     }
-  }, [layerOn]);
+    if (layerOn.village) ensureVillage(map);
+    if (layerOn.debris || layerOn.landslide || layerOn.flood350 || layerOn.flood650) ensureHazards(map);
+    for (const id of ["village", "debris", "landslide", "flood350", "flood650"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", layerOn[id] ? "visible" : "none");
+    }
+  }, [layerOn, tab, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !data || !map.isStyleLoaded()) return;
+    for (const [key] of LAYERS) {
+      const source = map.getSource(key);
+      if (source?.setData) source.setData(recordsToGeoJSON(visibleRecords(key)));
+    }
+    if (here) placeMarker(map, here);
+  }, [here, hereCounty, data]);
+
+  function ensureVillage(map) {
+    if (map.getSource("village") || !data?.["boundary-village.geojson"]) return;
+    map.addSource("village", { type: "geojson", data: data["boundary-village.geojson"] });
+    map.addLayer({
+      id: "village",
+      type: "line",
+      source: "village",
+      paint: { "line-color": "#8aa399", "line-width": 0.5 },
+    });
+  }
+
+  function ensureHazards(map) {
+    const fills = [
+      ["debris", "debris.geojson", "#a16207"],
+      ["landslide", "landslide.geojson", "#9f1239"],
+      ["flood350", "flood-24h350.geojson", "#0369a1"],
+      ["flood650", "flood-24h650.geojson", "#1e3a8a"],
+    ];
+    for (const [id, file, color] of fills) {
+      if (map.getSource(id) || !data?.[file]) continue;
+      map.addSource(id, { type: "geojson", data: data[file] });
+      map.addLayer({
+        id,
+        type: "fill",
+        source: id,
+        layout: { visibility: "none" },
+        paint: { "fill-color": color, "fill-opacity": 0.28 },
+      });
+    }
+  }
+
+  function placeMarker(map, point) {
+    markerRef.current?.remove();
+    const el = document.createElement("div");
+    el.className = "here-marker";
+    el.setAttribute("aria-label", "目前位置");
+    markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([point.lon, point.lat]).addTo(map);
+  }
+
+  function applyHere(next, { zoom = 15 } = {}) {
+    setHere(next);
+    setLocateError("");
+    setShowFallback(false);
+    setNearSheet(true);
+    setSelected(null);
+    const map = mapRef.current;
+    if (map) {
+      placeMarker(map, next);
+      map.flyTo({ center: [next.lon, next.lat], zoom, essential: true });
+    }
+  }
 
   function locate() {
+    setError("");
     if (!navigator.geolocation) {
-      setError("此裝置無法定位，請改用手動選擇縣市或在地圖上選點。");
+      setLocateError("此裝置無法定位，請改用手動選擇縣市或在地圖上選點。");
+      setShowFallback(true);
       return;
     }
+    setLocateBusy(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const next = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: "目前定位" };
-        setHere(next);
-        mapRef.current?.flyTo({ center: [next.lon, next.lat], zoom: 13 });
+        setLocateBusy(false);
+        applyHere(
+          { lat: pos.coords.latitude, lon: pos.coords.longitude, label: "目前定位" },
+          { zoom: 15 },
+        );
       },
-      () => setError("定位失敗或未允許。定位只在本機使用，不會上傳。請改用手動位置。"),
-      { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 },
+      (err) => {
+        setLocateBusy(false);
+        setLocateError(locateMessage(err));
+        setShowFallback(true);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 },
     );
   }
 
@@ -451,9 +551,88 @@ export function App() {
     const center = centroid(feat.geometry);
     if (!center) return;
     const label = townFeat ? `${manualCounty}${manualTown}` : manualCounty;
-    setHere({ lat: center[1], lon: center[0], label });
-    mapRef.current?.flyTo({ center, zoom: townFeat ? 12 : 10 });
+    applyHere({ lat: center[1], lon: center[0], label }, { zoom: townFeat ? 13 : 11 });
   }
+
+  async function fetchBasemapFile(path, expected) {
+    const root = dataRootRef.current || (await detectDataRoot());
+    dataRootRef.current = root;
+    const cache = await caches.open("offline-prep-data");
+    const cached = await cache.match(root + path);
+    const res = cached || (await fetchDataFile(root, path));
+    if (!res.ok) throw new Error("無法下載底圖：" + path);
+    const buf = await res.arrayBuffer();
+    if (expected?.sha256) {
+      const hex = await sha256Hex(buf);
+      if (hex !== expected.sha256) throw new Error("底圖雜湊不符：" + path);
+    }
+    if (!cached) {
+      await cache.put(root + path, new Response(buf, { headers: { "Content-Type": "application/octet-stream" } }));
+    }
+    return buf;
+  }
+
+  async function restoreBasemap(map) {
+    const info = manifest?.basemap;
+    if (!info) return;
+    const cache = await caches.open("offline-prep-data");
+    const root = dataRootRef.current;
+    const overviewHit = await cache.match(root + info.overview.path);
+    if (!overviewHit) return;
+    await addBasemapLayer(map, "overview", await overviewHit.arrayBuffer(), info.overview);
+    const county = hereCounty || manualCounty;
+    const pack = (info.counties || []).find((c) => c.county === county);
+    if (!pack) return;
+    const countyHit = await cache.match(root + pack.path);
+    if (countyHit) await addBasemapLayer(map, "county-base", await countyHit.arrayBuffer(), pack);
+  }
+
+  async function addBasemapLayer(map, id, buffer, meta) {
+    const header = await loadPmtiles(id, buffer);
+    if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource(id)) map.removeSource(id);
+    map.addSource(id, basemapSource(id, header));
+    const before = map.getLayer("county") ? "county" : undefined;
+    map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0.92 } }, before);
+    if (meta?.maxzoom) map.setMaxZoom(Math.max(16, meta.maxzoom + 1));
+  }
+
+  async function downloadBasemap() {
+    const info = manifest?.basemap;
+    if (!info) {
+      setBasemapNote("這次資料包沒有離線底圖。");
+      return;
+    }
+    const county = hereCounty || manualCounty;
+    const pack = (info.counties || []).find((c) => c.county === county);
+    if (!pack) {
+      setBasemapNote("請先定位，或手動選擇縣市，再下載該縣市底圖。");
+      setShowFallback(true);
+      return;
+    }
+    setBasemapNote("正在下載離線底圖…");
+    try {
+      const overview = await fetchBasemapFile(info.overview.path, info.overview);
+      const countyBuf = await fetchBasemapFile(pack.path, pack);
+      const map = mapRef.current;
+      if (map?.isStyleLoaded()) {
+        await addBasemapLayer(map, "overview", overview, info.overview);
+        await addBasemapLayer(map, "county-base", countyBuf, pack);
+      }
+      setBasemapNote(`已保存 ${county} 道路與地名底圖，可離線使用。來源：內政部國土測繪中心，資料集 33384。`);
+    } catch (err) {
+      setBasemapNote(err.message || String(err));
+    }
+  }
+
+  const nearGroups = useMemo(() => {
+    if (!here || !data) return [];
+    return NEAR_KINDS.map(([key, label]) => ({
+      key,
+      label,
+      items: nearest(data[key + ".json"]?.records || [], here.lat, here.lon, 5),
+    }));
+  }, [here, data]);
 
   const nearList = useMemo(() => {
     if (!here || !data) return [];
@@ -462,15 +641,18 @@ export function App() {
   }, [here, data, nearType]);
 
   const stale = manifest && daysSince(manifest.generatedAt) > (manifest.staleAfterDays || 180);
+  const reminders = expiryReminders(kit);
 
-  async function saveChecks(next) {
-    setChecks(next);
-    await idbSet("checks", next);
+  async function saveKit(next) {
+    setKit(next);
+    await idbSet("kit", next);
   }
   async function saveFamily(next) {
     setFamily(next);
     await idbSet("family", next);
   }
+
+  const mapMode = ready && tab === "map";
 
   return (
     <>
@@ -480,11 +662,11 @@ export function App() {
           <span class="muted" style="color:inherit">{online ? "連線中" : "離線模式"}</span>
         </div>
       </header>
-      <div class="banner" role="note">
+      <div class={"banner" + (mapMode ? " compact" : "")} role="note">
         本服務供防災準備參考，不能取代官方警報與指示。遇緊急狀況請依警報聲、國家級警報與現場引導行動。
         {stale ? " 資料可能過時，請以現場標示與官方公告為準。" : ""}
       </div>
-      <main id="main">
+      <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
         {!ready ? (
           <DownloadPanel
@@ -497,48 +679,111 @@ export function App() {
         ) : null}
 
         {ready && tab === "map" ? (
-          <section>
-            <div class="row no-print">
-              <button class="primary" onClick={locate}>用我的位置</button>
-              <button onClick={() => setPickMode((v) => !v)}>{pickMode ? "取消選點" : "在地圖上選點"}</button>
-              <button onClick={() => { location.hash = "#/near"; }}>附近清單</button>
+          <section class="map-shell">
+            <div class="map-toolbar no-print">
+              <button class="primary locate-main" onClick={locate} disabled={locateBusy}>
+                {locateBusy ? "定位中…" : "一鍵定位"}
+              </button>
+              <button onClick={() => { setLayerPanel((v) => !v); setNearSheet(false); }} aria-expanded={layerPanel}>圖層</button>
+              <button onClick={() => { setPickMode((v) => !v); setShowFallback(true); }}>
+                {pickMode ? "取消選點" : "地圖選點"}
+              </button>
+              <button onClick={downloadBasemap}>下載此縣市底圖</button>
             </div>
-            <p class="muted">底圖為官方縣市與鄉鎮界。定位只留在這支手機。{pickMode ? " 請點地圖設定位置。" : ""}{here ? ` 目前位置：${here.label}。` : ""}</p>
-            <div class="chips" role="group" aria-label="圖層">
-              {LAYERS.map(([key, label]) => (
-                <label key={key}>
-                  <input
-                    type="checkbox"
-                    checked={!!layerOn[key]}
-                    onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
-                  />
-                  {label}
-                </label>
-              ))}
-              {[
-                ["debris", "土石流"],
-                ["landslide", "大規模崩塌"],
-                ["flood350", "淹水 24h 350mm"],
-                ["flood650", "淹水 24h 650mm"],
-                ["village", "村里界"],
-              ].map(([key, label]) => (
-                <label key={key}>
-                  <input
-                    type="checkbox"
-                    checked={!!layerOn[key]}
-                    onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
+            {layerPanel ? (
+              <div class="layer-sheet" role="group" aria-label="圖層">
+                {LAYERS.map(([key, label]) => (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={!!layerOn[key]}
+                      onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
+                    />
+                    {label}
+                  </label>
+                ))}
+                {[
+                  ["debris", "土石流"],
+                  ["landslide", "大規模崩塌"],
+                  ["flood350", "淹水 24h 350mm"],
+                  ["flood650", "淹水 24h 650mm"],
+                  ["village", "村里界"],
+                ].map(([key, label]) => (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={!!layerOn[key]}
+                      onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
             <div id="map" ref={mapNode} role="application" aria-label="離線地圖"></div>
-            {selected ? <PlaceCard place={selected} /> : <p class="muted">點地圖上的圓點查看地址、容量與資料來源。</p>}
-            <p class="muted">
-              縣市界、鄉鎮界、村里界：內政部國土測繪中心，資料集 7442、7441、7438，下載日 {manifest?.generatedAt?.slice(0, 10) || "見清單"}，政府資料開放授權條款第 1 版。
-              {layerOn.debris ? " 土石流：農業部，資料集 176526。" : ""}
-              {layerOn.landslide ? " 大規模崩塌：農業部，資料集 176528。" : ""}
-              {layerOn.flood350 || layerOn.flood650 ? " 淹水潛勢：經濟部水利署，資料集 25766。僅供防災整備，不得作為土地使用管制依據。" : ""}
+            <button class="locate-fab primary" onClick={locate} disabled={locateBusy}>
+              {locateBusy ? "定位中…" : "一鍵定位"}
+            </button>
+            {locateError || showFallback ? (
+              <div class="fallback-sheet card">
+                {locateError ? <p role="alert">{locateError}</p> : <p>也可以手動選擇位置。定位只留在這支手機。</p>}
+                {pickMode ? <p class="muted">請點地圖設定位置。</p> : null}
+                <label class="field">
+                  手動選擇縣市
+                  <select value={manualCounty} onChange={(e) => { setManualCounty(e.target.value); setManualTown(""); }}>
+                    <option value="">請選擇</option>
+                    {counties.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label class="field">
+                  手動選擇鄉鎮市區
+                  <select value={manualTown} onChange={(e) => setManualTown(e.target.value)} disabled={!manualCounty}>
+                    <option value="">可略過，改用縣市中心</option>
+                    {towns.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </label>
+                <div class="row">
+                  <button class="primary" onClick={useManualCenter} disabled={!manualCounty}>用這個位置</button>
+                  <button onClick={() => { setShowFallback(false); setLocateError(""); }}>關閉</button>
+                </div>
+              </div>
+            ) : null}
+            {nearSheet && here ? (
+              <div class="near-sheet">
+                <div class="row" style="justify-content:space-between">
+                  <strong>附近地點 · {here.label}</strong>
+                  <button onClick={() => setNearSheet(false)}>收合</button>
+                </div>
+                {nearGroups.map((group) => (
+                  <div key={group.key}>
+                    <h3>{group.label}</h3>
+                    {group.items.length ? group.items.map((item) => (
+                      <button
+                        class="near-item"
+                        key={item.id}
+                        onClick={() => {
+                          setSelected(item);
+                          mapRef.current?.flyTo({ center: [item.lon, item.lat], zoom: 16 });
+                        }}
+                      >
+                        <strong>{item.name}</strong>
+                        <span>{formatDistance(item.meters)} · 向{item.dirLabel}</span>
+                      </button>
+                    )) : <p class="muted">附近沒有可用的{group.label}資料。</p>}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {selected ? (
+              <div class="place-sheet">
+                <PlaceCard place={selected} />
+                <button onClick={() => setSelected(null)}>關閉地點</button>
+              </div>
+            ) : null}
+            <p class="map-attr muted">
+              {basemapNote || "底圖可下載國土測繪中心臺灣通用電子地圖（依縣市、較低縮放）。未下載時顯示官方行政區界。"}
+              {" "}定位只留在這支手機。
+              {here ? ` 目前位置：${here.label}。` : ""}
             </p>
           </section>
         ) : null}
@@ -565,6 +810,7 @@ export function App() {
                       const rec = findPlace(data, hit.id);
                       setSelected(rec);
                       setHandbookHit(null);
+                      if (rec) applyHere({ lat: rec.lat, lon: rec.lon, label: rec.name }, { zoom: 15 });
                       location.hash = "#/map";
                     } else if (hit.kind === "guide") {
                       setHandbookHit(null);
@@ -593,8 +839,9 @@ export function App() {
         {ready && tab === "near" ? (
           <section class="stack">
             <div class="row">
-              <button class="primary" onClick={locate}>用我的位置</button>
+              <button class="primary" onClick={locate} disabled={locateBusy}>{locateBusy ? "定位中…" : "一鍵定位"}</button>
             </div>
+            {locateError ? <p class="card" role="alert">{locateError}</p> : null}
             <label class="field">
               手動選擇縣市
               <select value={manualCounty} onChange={(e) => { setManualCounty(e.target.value); setManualTown(""); }}>
@@ -620,7 +867,7 @@ export function App() {
             {nearList.map((item) => (
               <article class="card" key={item.id}>
                 <strong>{item.name}</strong>
-                <div>{formatDistance(item.meters)} · {item.dirLabel}</div>
+                <div>{formatDistance(item.meters)} · 向{item.dirLabel}</div>
                 <div class="muted">{item.address}</div>
                 <PlaceMeta place={item} />
               </article>
@@ -628,7 +875,15 @@ export function App() {
           </section>
         ) : null}
 
-        {tab === "guide" ? <Guides checks={checks} onCheck={saveChecks} manifest={manifest} handbookRoot={handbookRoot} /> : null}
+        {tab === "guide" ? (
+          <Guides
+            kit={kit}
+            onKit={saveKit}
+            reminders={reminders}
+            manifest={manifest}
+            handbookRoot={handbookRoot}
+          />
+        ) : null}
 
         {tab === "more" ? (
           <More
@@ -681,6 +936,7 @@ function PlaceCard({ place }) {
     <article class="card">
       <h2>{place.name}</h2>
       <p>{place.address}</p>
+      {place.meters != null ? <p>{formatDistance(place.meters)} · 向{place.dirLabel}</p> : null}
       <PlaceMeta place={place} />
     </article>
   );
@@ -699,9 +955,10 @@ function PlaceMeta({ place }) {
   );
 }
 
-function Guides({ checks, onCheck, manifest, handbookRoot }) {
+function Guides({ kit, onKit, reminders, manifest, handbookRoot }) {
   return (
     <section>
+      <KitChecklist items={kit} onChange={onKit} reminders={reminders} />
       <h2>官方指引摘錄</h2>
       <p class="muted">以下為官方手冊逐字摘錄，不是本庫改寫的建議。手冊授權待查證，請以原 PDF 為準。</p>
       {GUIDES.map((guide) => (
@@ -717,20 +974,6 @@ function Guides({ checks, onCheck, manifest, handbookRoot }) {
           ))}
         </article>
       ))}
-      <article class="card">
-        <h3>避難包檢查清單</h3>
-        <p class="muted">項目文字取自《全民國防應變手冊》第 8–9 頁。勾選只存在這支手機。</p>
-        {KIT_ITEMS.map((item) => (
-          <label class="row" key={item.id}>
-            <input
-              type="checkbox"
-              checked={!!checks[item.id]}
-              onChange={(e) => onCheck({ ...checks, [item.id]: e.target.checked })}
-            />
-            <span>{item.group}：{item.label}</span>
-          </label>
-        ))}
-      </article>
       {manifest?.handbooks?.length ? (
         <article class="card">
           <h3>官方手冊原檔</h3>
@@ -746,8 +989,133 @@ function Guides({ checks, onCheck, manifest, handbookRoot }) {
   );
 }
 
+function KitChecklist({ items, onChange, reminders }) {
+  const progress = kitProgress(items);
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState("");
+
+  function update(id, patch) {
+    onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+  }
+
+  function addCustom() {
+    const label = draft.trim();
+    if (!label) return;
+    onChange([
+      ...items,
+      {
+        id: "custom-" + Date.now(),
+        label,
+        group: "自訂",
+        qty: "1",
+        expiry: "",
+        checked: false,
+        custom: true,
+        tracksExpiry: true,
+        source: "",
+        page: "",
+      },
+    ]);
+    setDraft("");
+  }
+
+  function resetKit() {
+    if (!confirm("要恢復官方預設清單嗎？自訂項目與勾選、數量、效期都會清除。")) return;
+    onChange(defaultKit());
+  }
+
+  return (
+    <article class="card kit">
+      <h2>避難包待辦清單</h2>
+      <p class="muted">預設項目文字取自《全民國防應變手冊》第 8–9 頁。勾選、數量與效期只存在這支手機。</p>
+      <div class="progress" aria-hidden="true"><span style={{ width: `${progress.pct}%` }} /></div>
+      <p>已完成 {progress.done} / {progress.total}（{progress.pct}%）</p>
+      {reminders.length ? (
+        <div class="reminders" role="status">
+          <strong>效期提醒</strong>
+          <ul>
+            {reminders.map((item) => (
+              <li key={item.id}>{item.label}：{item.status}（{item.expiry}）</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {["必備", "其他", "家庭", "自訂"].map((group) => {
+        const rows = items.filter((item) => item.group === group);
+        if (!rows.length) return null;
+        return (
+          <section key={group}>
+            <h3>{group}</h3>
+            {rows.map((item) => (
+              <div class={"kit-row" + (item.checked ? " done" : "")} key={item.id}>
+                <label class="kit-check">
+                  <input
+                    type="checkbox"
+                    checked={!!item.checked}
+                    onChange={(e) => update(item.id, { checked: e.target.checked })}
+                  />
+                  <span>{item.label}</span>
+                </label>
+                <div class="kit-meta">
+                  <label>
+                    數量
+                    <input
+                      inputmode="decimal"
+                      value={item.qty}
+                      onInput={(e) => update(item.id, { qty: e.target.value })}
+                    />
+                  </label>
+                  {item.tracksExpiry || item.custom ? (
+                    <label>
+                      效期
+                      <input
+                        type="date"
+                        value={item.expiry || ""}
+                        onInput={(e) => update(item.id, { expiry: e.target.value })}
+                      />
+                    </label>
+                  ) : null}
+                </div>
+                {item.custom ? (
+                  <div class="row">
+                    {editing === item.id ? (
+                      <input
+                        value={item.label}
+                        onInput={(e) => update(item.id, { label: e.target.value })}
+                      />
+                    ) : null}
+                    <button onClick={() => setEditing(editing === item.id ? "" : item.id)}>
+                      {editing === item.id ? "完成" : "修改"}
+                    </button>
+                    <button onClick={() => {
+                      if (confirm("刪除這個自訂項目？")) onChange(items.filter((row) => row.id !== item.id));
+                    }}>刪除</button>
+                  </div>
+                ) : (
+                  <p class="muted">來源：{item.source}，頁 {item.page}</p>
+                )}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+      <label class="field">
+        新增自訂項目
+        <input value={draft} onInput={(e) => setDraft(e.target.value)} placeholder="例如：個人藥盒" />
+      </label>
+      <div class="row">
+        <button class="primary" onClick={addCustom}>加入清單</button>
+        <button onClick={resetKit}>重設清單</button>
+      </div>
+    </article>
+  );
+}
+
 function More({ manifest, family, onFamily, theme, setTheme, persistState, installEvent, onDownload, ready }) {
   const [estimate, setEstimate] = useState("");
+  const [keepFamily, setKeepFamily] = useState(true);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeDone, setRemoveDone] = useState("");
   useEffect(() => {
     navigator.storage?.estimate?.().then((e) => {
       if (!e) return;
@@ -772,11 +1140,20 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
     onFamily({ ...family, ...parsed });
   }
 
-  async function clearLocal() {
+  async function removeOffline() {
+    const savedFamily = keepFamily ? await idbGet("family") : null;
     await idbClear();
+    if (savedFamily) await idbSet("family", savedFamily);
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));
-    location.reload();
+    const regs = (await navigator.serviceWorker?.getRegistrations?.()) || [];
+    await Promise.all(regs.map((reg) => reg.unregister()));
+    setRemoveDone(
+      keepFamily
+        ? "已移除離線資料、快取，並解除 Service Worker。家庭緊急卡仍保留在這支手機。"
+        : "已移除離線資料、快取、家庭緊急卡，並解除 Service Worker。",
+    );
+    setConfirmRemove(false);
   }
 
   return (
@@ -815,6 +1192,9 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
         <p>{estimate}</p>
         <p>儲存狀態：{persistState}</p>
         {manifest ? <p>資料合計約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
+        {manifest?.basemap ? (
+          <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。</p>
+        ) : null}
         <button class="primary" onClick={onDownload}>重新下載並核對雜湊</button>
         {installEvent ? <button onClick={() => installEvent.prompt()}>安裝到手機</button> : null}
         <p>iPhone 請用 Safari 的分享選單「加入主畫面」。</p>
@@ -826,13 +1206,50 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
             <option value="dark">深色</option>
           </select>
         </label>
-        <button onClick={clearLocal}>清除本機資料</button>
+      </article>
+
+      <article class="card stack no-print" id="remove-offline">
+        <h2>移除離線資料／解除安裝</h2>
+        <p>這會刪除已下載的資料包、地圖快取與本機資料庫，並解除 Service Worker。完成後若要再用，需要重新連線下載。</p>
+        <fieldset class="choice">
+          <legend>家庭緊急卡</legend>
+          <label class="row">
+            <input type="radio" name="family-keep" checked={keepFamily} onChange={() => setKeepFamily(true)} />
+            保留家庭緊急卡
+          </label>
+          <label class="row">
+            <input type="radio" name="family-keep" checked={!keepFamily} onChange={() => setKeepFamily(false)} />
+            一併刪除家庭緊急卡
+          </label>
+        </fieldset>
+        {!confirmRemove ? (
+          <button class="danger" onClick={() => setConfirmRemove(true)}>移除離線資料</button>
+        ) : (
+          <div class="stack">
+            <p role="alert">
+              確定移除？避難包清單也會一併清除。
+              {keepFamily ? " 家庭緊急卡會保留。" : " 家庭緊急卡也會刪除，且無法復原。"}
+            </p>
+            <div class="row">
+              <button class="danger" onClick={removeOffline}>確認移除</button>
+              <button onClick={() => setConfirmRemove(false)}>取消</button>
+            </div>
+          </div>
+        )}
+        {removeDone ? <p role="status">{removeDone}</p> : null}
+        <h3>從主畫面移除 App</h3>
+        <p>iPhone：回到主畫面，長按「離線防災」圖示，點「移除 App」，再選「從主畫面移除」或「刪除 App」。</p>
+        <p>Android：長按「離線防災」圖示，選「解除安裝」或「移除」。若是 Chrome 安裝的應用程式，也可到系統設定的應用程式清單移除。</p>
+        <p class="muted">只移除主畫面圖示不會自動清掉瀏覽器裡已下載的資料。若要清資料，請先用上面的「移除離線資料」。</p>
       </article>
 
       <article class="card">
         <h2>來源與授權</h2>
         <p>開放資料依政府資料開放授權條款第 1 版使用，並標示原資料提供機關。手冊 PDF 為官方公開檔，授權待查證，本庫提供原檔與逐字摘錄。</p>
         <p>淹水潛勢僅供防災整備，不得作為土地使用管制依據。</p>
+        {manifest?.basemap ? (
+          <p>離線道路與地名底圖：{manifest.basemap.agency}，{manifest.basemap.title}，資料集 {manifest.basemap.datasetId}，{manifest.basemap.license}。由官方 MBTiles 裁切，未使用 WMTS。</p>
+        ) : null}
         {manifest?.airRaidGaps?.length ? (
           <div>
             <h3>本次未能取得的防空資料</h3>

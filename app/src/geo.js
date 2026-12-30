@@ -42,6 +42,56 @@ export function nearest(records, lat, lon, limit = 20) {
     .slice(0, limit);
 }
 
+function ringContains(ring, lon, lat) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect = yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function polygonContains(coords, lon, lat) {
+  if (!coords?.length || !ringContains(coords[0], lon, lat)) return false;
+  for (let i = 1; i < coords.length; i++) {
+    if (ringContains(coords[i], lon, lat)) return false;
+  }
+  return true;
+}
+
+export function geometryContains(geometry, lon, lat) {
+  if (!geometry) return false;
+  if (geometry.type === "Polygon") return polygonContains(geometry.coordinates, lon, lat);
+  if (geometry.type === "MultiPolygon") {
+    return geometry.coordinates.some((poly) => polygonContains(poly, lon, lat));
+  }
+  return false;
+}
+
+export function countyAt(countyGeo, lon, lat) {
+  for (const feat of countyGeo?.features || []) {
+    if (geometryContains(feat.geometry, lon, lat)) {
+      return feat.properties?.COUNTYNAME || feat.properties?.name || "";
+    }
+  }
+  return "";
+}
+
+export function recordsNear(records, here, county, radiusM = 30000) {
+  if (!here) return records;
+  const norm = (text) => String(text || "").replaceAll("台", "臺");
+  const want = norm(county);
+  return records.filter((rec) => {
+    if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon)) return false;
+    if (want && norm(rec.county).includes(want)) return true;
+    return haversine(here.lat, here.lon, rec.lat, rec.lon) <= radiusM;
+  });
+}
+
 export function recordsToGeoJSON(records) {
   return {
     type: "FeatureCollection",
