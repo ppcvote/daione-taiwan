@@ -1,0 +1,151 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f1ea;
+  --ink: #1b2420;
+  --muted: #4d5a54;
+  --card: #fffdf8;
+  --line: #d5d0c6;
+  --accent: #0f6b4c;
+  --accent-ink: #ffffff;
+  --warn: #8a3b12;
+  --warn-bg: #fff1e4;
+  --danger: #8d1d1d;
+  --focus: #0b57d0;
+  --nav: #10231c;
+  --nav-ink: #f4f1ea;
+  font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", sans-serif;
+  font-size: 18px;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101614;
+    --ink: #f3f6f4;
+    --muted: #c5d0ca;
+    --card: #1a2420;
+    --line: #314039;
+    --accent: #3dbe8c;
+    --accent-ink: #062016;
+    --warn: #ffd2b0;
+    --warn-bg: #3a2418;
+    --danger: #ffb4b4;
+    --nav: #0b1411;
+    --nav-ink: #f3f6f4;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #101614;
+  --ink: #f3f6f4;
+  --muted: #c5d0ca;
+  --card: #1a2420;
+  --line: #314039;
+  --accent: #3dbe8c;
+  --accent-ink: #062016;
+  --warn: #ffd2b0;
+  --warn-bg: #3a2418;
+  --danger: #ffb4b4;
+  --nav: #0b1411;
+  --nav-ink: #f3f6f4;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); }
+body { min-height: 100dvh; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, .btn {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  padding: 0.45rem 0.8rem;
+}
+button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus { left: 8px; top: 8px; background: var(--card); padding: 8px; z-index: 20; }
+header.appbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--nav);
+  color: var(--nav-ink);
+  padding: 0.7rem 0.9rem 0.5rem;
+}
+header.appbar h1 { font-size: 1.25rem; margin: 0; }
+.banner {
+  background: var(--warn-bg);
+  color: var(--warn);
+  padding: 0.55rem 0.9rem;
+  font-size: 0.95rem;
+}
+main { padding: 0.8rem 0.8rem 7.5rem; max-width: 920px; margin: 0 auto; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.8rem;
+  margin: 0.7rem 0;
+}
+.muted { color: var(--muted); }
+.row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.stack { display: grid; gap: 0.55rem; }
+label.field { display: grid; gap: 0.25rem; }
+input, select, textarea {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  padding: 0.4rem 0.6rem;
+}
+textarea { min-height: 88px; }
+nav.tabs {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: var(--nav);
+  padding: 0.25rem 0.2rem calc(0.25rem + env(safe-area-inset-bottom));
+  z-index: 6;
+}
+nav.tabs button {
+  background: transparent;
+  color: var(--nav-ink);
+  border: 0;
+  border-radius: 10px;
+  min-height: 48px;
+  font-size: 0.82rem;
+  padding: 0.2rem;
+}
+nav.tabs button[aria-current="page"] { background: rgba(255,255,255,0.14); }
+#map { height: min(52dvh, 480px); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); margin-top: 0.45rem; }
+.chips { display: flex; flex-wrap: nowrap; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.35rem; }
+.chips label {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.25rem 0.6rem;
+  min-height: 40px;
+}
+.result { display: grid; gap: 0.15rem; text-align: left; width: 100%; }
+.quote { border-left: 4px solid var(--accent); padding-left: 0.7rem; }
+.progress { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.progress > span { display: block; height: 100%; background: var(--accent); }
+@media print {
+  header, nav, .banner, .no-print { display: none !important; }
+  main { padding: 0; }
+  body { background: white; color: black; }
+}
