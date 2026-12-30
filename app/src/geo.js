@@ -30,13 +30,25 @@ export function formatDistance(meters) {
   return `${(meters / 1000).toFixed(meters < 10000 ? 1 : 0)} 公里`;
 }
 
+function recLat(record) {
+  return record?.lat ?? record?.y;
+}
+
+function recLon(record) {
+  return record?.lon ?? record?.x;
+}
+
+function recCounty(record) {
+  return record?.county ?? record?.c ?? "";
+}
+
 export function nearest(records, lat, lon, limit = 20) {
   return records
-    .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon))
+    .filter((r) => Number.isFinite(recLat(r)) && Number.isFinite(recLon(r)))
     .map((r) => {
-      const meters = haversine(lat, lon, r.lat, r.lon);
-      const dir = bearing(lat, lon, r.lat, r.lon);
-      return { ...r, meters, dir, dirLabel: bearingLabel(dir) };
+      const meters = haversine(lat, lon, recLat(r), recLon(r));
+      const dir = bearing(lat, lon, recLat(r), recLon(r));
+      return { ...r, lat: recLat(r), lon: recLon(r), meters, dir, dirLabel: bearingLabel(dir) };
     })
     .sort((a, b) => a.meters - b.meters)
     .slice(0, limit);
@@ -86,9 +98,9 @@ export function recordsNear(records, here, county, radiusM = 30000) {
   const norm = (text) => String(text || "").replaceAll("台", "臺");
   const want = norm(county);
   return records.filter((rec) => {
-    if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon)) return false;
-    if (want && norm(rec.county).includes(want)) return true;
-    return haversine(here.lat, here.lon, rec.lat, rec.lon) <= radiusM;
+    if (!Number.isFinite(recLat(rec)) || !Number.isFinite(recLon(rec))) return false;
+    if (want && norm(recCounty(rec)).includes(want)) return true;
+    return haversine(here.lat, here.lon, recLat(rec), recLon(rec)) <= radiusM;
   });
 }
 
@@ -96,11 +108,11 @@ export function recordsToGeoJSON(records) {
   return {
     type: "FeatureCollection",
     features: records
-      .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lon))
+      .filter((r) => Number.isFinite(recLat(r)) && Number.isFinite(recLon(r)))
       .map((r) => ({
         type: "Feature",
-        properties: { id: r.id, name: r.name, type: r.type },
-        geometry: { type: "Point", coordinates: [r.lon, r.lat] },
+        properties: { id: r.id, name: r.name || r.n || "", type: r.type || "" },
+        geometry: { type: "Point", coordinates: [recLon(r), recLat(r)] },
       })),
   };
 }

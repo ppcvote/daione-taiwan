@@ -32,6 +32,7 @@ from basemap import build_basemap
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "pipeline" / "raw"
 WORK = ROOT / "pipeline" / "work"
+SNAPSHOTS = ROOT / "pipeline" / "snapshots" / "airraid"
 OUT = ROOT / "app" / "public" / "data"
 HANDBOOKS = ROOT / "app" / "public" / "handbooks"
 TAIPEI = timezone(timedelta(hours=8))
@@ -306,17 +307,88 @@ def decode_bytes(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def read_table(path: Path) -> list[dict]:
+HEADER_TOKENS = (
+    "建築物名稱", "電腦編號", "緯度", "經度", "緯經度", "經緯度", "地址",
+    "BuildingName", "LatitudeAndLongitude", "SerialNum",
+    "避難收容處所名稱", "場所名稱", "AEDID", "消防隊名稱",
+)
+
+
+def spreadsheet_csv(path: Path, layer: str | None = None) -> Path:
+    WORK.mkdir(parents=True, exist_ok=True)
+    stamp = f"{path.resolve()}:{layer or ''}:{path.stat().st_mtime_ns}:{path.stat().st_size}"
+    csv_path = WORK / (hashlib.sha256(stamp.encode()).hexdigest()[:16] + ".csv")
+    if csv_path.exists() and csv_path.stat().st_size > 0:
+        return csv_path
+    cmd = ["ogr2ogr", "-f", "CSV", str(csv_path), str(path)]
+    if layer:
+        cmd.append(layer)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0 or not csv_path.exists() or csv_path.stat().st_size == 0:
+        raise RuntimeError((proc.stderr or proc.stdout or "ogr2ogr failed").strip())
+    return csv_path
+
+
+def header_score(cells: list[str]) -> int:
+    joined = "".join(cells)
+    return sum(1 for token in HEADER_TOKENS if token.lower() in joined.lower())
+
+
+def rows_from_csv_text(text: str) -> list[dict]:
+    parsed = list(csv.reader(io.StringIO(text)))
+    header_idx = None
+    best = 0
+    for i, row in enumerate(parsed[:12]):
+        score = header_score([str(cell) for cell in row])
+        if score > best:
+            best = score
+            header_idx = i
+    if header_idx is None or best < 2:
+        # Fall back to the first line that looks like a wide CSV header.
+        lines = text.splitlines()
+        start = 0
+        for i, line in enumerate(lines[:5]):
+            if line.count(",") >= 3:
+                start = i
+                break
+        reader = csv.DictReader(io.StringIO("\n".join(lines[start:])))
+        rows = []
+        for row in reader:
+            clean = {}
+            for key, val in row.items():
+                if key is None:
+                    continue
+                clean[str(key).strip().lstrip("\ufeff")] = "" if val is None else str(val).strip()
+            if any(clean.values()):
+                rows.append(clean)
+        return rows
+    headers = [str(cell).strip().lstrip("\ufeff") for cell in parsed[header_idx]]
+    rows = []
+    for row in parsed[header_idx + 1:]:
+        if not any(str(cell).strip() for cell in row):
+            continue
+        # Skip a second header line, such as Yilan's subtype labels.
+        if header_score([str(cell) for cell in row]) >= 2 and not any(
+            parse_float(cell) is not None and abs(parse_float(cell) or 0) > 20 for cell in row
+        ):
+            continue
+        clean = {}
+        for i, key in enumerate(headers):
+            if not key:
+                continue
+            clean[key] = str(row[i]).strip() if i < len(row) and row[i] is not None else ""
+        if any(clean.values()):
+            rows.append(clean)
+    return rows
+
+
+def read_table(path: Path, layer: str | None = None) -> list[dict]:
     suffix = path.suffix.lower()
     if suffix in {".ods", ".xlsx", ".xls"}:
-        csv_path = path.with_suffix(".converted.csv")
-        subprocess.run(
-            ["ogr2ogr", "-f", "CSV", str(csv_path), str(path)],
-            check=True, capture_output=True,
-        )
-        path = csv_path
+        path = spreadsheet_csv(path, layer)
     data = path.read_bytes()
-    if data[:1] == b"[" or data[:1] == b"{":
+    stripped = data.lstrip()
+    if stripped[:1] in (b"[", b"{"):
         parsed = json.loads(decode_bytes(data))
         if isinstance(parsed, dict):
             for key in ("data", "result", "records", "rows"):
@@ -326,26 +398,7 @@ def read_table(path: Path) -> list[dict]:
         if not isinstance(parsed, list):
             raise ValueError(f"JSON table expected in {path}")
         return [{str(k).strip(): v for k, v in row.items()} for row in parsed if isinstance(row, dict)]
-    text = decode_bytes(data)
-    # Some county files start with a title line before the header.
-    lines = text.splitlines()
-    start = 0
-    for i, line in enumerate(lines[:5]):
-        if line.count(",") >= 3:
-            start = i
-            break
-    sample = "\n".join(lines[start:])
-    reader = csv.DictReader(io.StringIO(sample))
-    rows = []
-    for row in reader:
-        clean = {}
-        for key, val in row.items():
-            if key is None:
-                continue
-            clean[str(key).strip().lstrip("\ufeff")] = "" if val is None else str(val).strip()
-        if any(clean.values()):
-            rows.append(clean)
-    return rows
+    return rows_from_csv_text(decode_bytes(data))
 
 
 def pick(row: dict, names: tuple[str, ...]) -> str:
@@ -620,7 +673,7 @@ def build_shelters(report: dict, retrieved: str) -> tuple[list[dict], list[dict]
 
 
 def coords_from_row(row: dict) -> tuple[float | None, float | None, str]:
-    pair = pick(row, ("緯經度", "經緯度", "經緯度座標"))
+    pair = pick(row, ("緯經度", "經緯度", "經緯度座標", "LatitudeAndLongitude"))
     if pair:
         return parse_pair(pair)
     lat = pick(row, ("緯度", "latitude", "lat", "地點LAT", "Y"))
@@ -630,40 +683,113 @@ def coords_from_row(row: dict) -> tuple[float | None, float | None, str]:
     return None, None, "missing"
 
 
+def snapshot_catalog() -> dict:
+    path = SNAPSHOTS / "sources.json"
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8")).get("datasets") or {}
+
+
+def apply_airraid_snapshots(report: dict) -> None:
+    """Use committed official snapshots when a live county download is missing."""
+    RAW.mkdir(parents=True, exist_ok=True)
+    for nid, info in snapshot_catalog().items():
+        dest = RAW / f"airraid-{nid}.bin"
+        src = SNAPSHOTS / info["file"]
+        if not src.exists():
+            continue
+        digest = sha256_file(src)
+        if digest != info["sha256"]:
+            raise SystemExit(f"snapshot hash mismatch for {nid}: {digest}")
+        live_ok = dest.exists() and dest.stat().st_size > 0 and not looks_like_html(dest.read_bytes()[:200])
+        if live_ok and sha256_file(dest) != digest:
+            continue
+        if not live_ok:
+            shutil.copy(src, dest)
+        report.setdefault("downloads", {})[f"airraid-{nid}"] = {
+            "ok": True,
+            "url": info["downloadUrl"],
+            "bytes": dest.stat().st_size,
+            "snapshot": True,
+            "retrievedAt": info["retrievedAt"],
+            "sha256": digest,
+            "pageUrl": info.get("pageUrl", ""),
+        }
+        report["failures"] = [
+            item for item in report.get("failures", [])
+            if item.get("key") != f"airraid-{nid}"
+        ]
+        log(f"snapshot airraid-{nid} ({dest.stat().st_size} bytes)")
+
+
+def spreadsheet_kind(path: Path) -> str:
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+    if "[Content_Types].xml" in names:
+        return ".xlsx"
+    return ".ods"
+
+
 def build_airraid(report: dict, retrieved: str) -> tuple[list[dict], list[dict], list[dict]]:
     records, bad, gaps = [], [], []
+    snapshots = snapshot_catalog()
     for nid, county, agency in AIR_RAID:
         path = RAW / f"airraid-{nid}.bin"
         dl = report["downloads"].get(f"airraid-{nid}", {})
+        snap = snapshots.get(nid)
+        if not (snap and path.exists() and sha256_file(path) == snap["sha256"]):
+            snap = None
         if not path.exists():
-            gaps.append({"datasetId": nid, "county": county, "agency": agency, "reason": "download failed"})
+            reason = {
+                "37544": "官方主機 HTTP 403，未使用非官方鏡像",
+                "122729": "官方主機 TLS 失敗，替代資料集無法取得，未使用非官方鏡像",
+            }.get(nid, "download failed")
+            gaps.append({"datasetId": nid, "county": county, "agency": agency, "reason": reason})
             continue
-        # sniff extension for ODS/XLSX
-        head = path.read_bytes()[:4]
+        head = path.read_bytes()[:8]
         table_path = path
+        layer = (snap or {}).get("sheet")
         if head.startswith(b"PK"):
-            # zip-based: ods/xlsx/zip. Prefer spreadsheet conversion.
-            sniff = RAW / f"airraid-{nid}.ods"
-            if not sniff.exists():
+            ext = spreadsheet_kind(path)
+            sniff = RAW / f"airraid-{nid}{ext}"
+            if not sniff.exists() or sniff.stat().st_size != path.stat().st_size:
+                shutil.copy(path, sniff)
+            table_path = sniff
+        elif head.lstrip()[:1] in (b"[", b"{"):
+            sniff = RAW / f"airraid-{nid}.json"
+            if not sniff.exists() or sniff.stat().st_size != path.stat().st_size:
                 shutil.copy(path, sniff)
             table_path = sniff
         try:
-            rows = read_table(table_path)
+            rows = read_table(table_path, layer=layer)
         except Exception as exc:
             gaps.append({"datasetId": nid, "county": county, "agency": agency, "reason": f"parse failed: {exc}"})
             continue
         src = source_block(
             agency, nid, f"https://data.gov.tw/dataset/{nid}",
-            dl.get("url", ""), retrieved, "見資料集頁面詮釋資料",
+            (snap or {}).get("downloadUrl") or dl.get("url", ""),
+            (snap or {}).get("retrievedAt") or retrieved,
+            (snap or {}).get("dataDate") or "見資料集頁面詮釋資料",
         )
+        if snap:
+            src["snapshot"] = True
+            src["snapshotFile"] = snap["file"]
+            src["snapshotSha256"] = snap["sha256"]
+            if snap.get("pageUrl"):
+                src["pageUrl"] = snap["pageUrl"]
+            if snap.get("note"):
+                src["note"] = snap["note"]
+                src["attribution"] = src["attribution"] + " " + snap["note"]
         kept = 0
         for i, row in enumerate(rows, start=1):
             lon, lat, quality = coords_from_row(row)
-            name = pick(row, ("建築物名稱", "類別", "名稱", "category"))
-            address = pick(row, ("地址", "座落", "避難收容處所地址", "address"))
+            name = pick(row, ("建築物名稱", "BuildingName", "類別", "名稱", "category"))
+            if name in {"—", "-", "－", "無", "N/A"}:
+                name = ""
+            address = pick(row, ("地址", "座落", "避難收容處所地址", "address", "Address"))
             if not address:
                 parts = [
-                    pick(row, ("縣市",)),
+                    pick(row, ("縣市", "縣(市)")),
                     pick(row, ("鄉鎮市區",)),
                     pick(row, ("村里別", "里別", "村里")),
                     pick(row, ("地址(街道名稱)", "地址_路", "地址_街")),
@@ -671,23 +797,24 @@ def build_airraid(report: dict, retrieved: str) -> tuple[list[dict], list[dict],
                     pick(row, ("地址(巷)", "地址_巷")),
                     pick(row, ("地址(弄)", "地址_弄")),
                     pick(row, ("地址(號)", "地址_號")),
+                    pick(row, ("地址(附號)",)),
                 ]
                 address = "".join(p for p in parts if p and p.upper() != "N/A")
             if not name and not address:
                 continue
             rec = {
-                "id": f"airraid-{nid}-" + (pick(row, ("電腦編號", "編號", "number")) or str(i)),
+                "id": f"airraid-{nid}-" + (pick(row, ("電腦編號", "編號", "number", "SerialNum")) or str(i)),
                 "type": "airraid",
                 "name": name or address,
                 "address": address,
-                "county": county_from_text(address + pick(row, ("縣市", "縣（市）")), county if county != "全國" else ""),
+                "county": county_from_text(address + pick(row, ("縣市", "縣（市）", "縣(市)")), county if county != "全國" else ""),
                 "town": pick(row, ("鄉鎮市區",)),
-                "village": pick(row, ("村里別", "里別", "village", "村里")),
+                "village": pick(row, ("村里別", "里別", "village", "村里", "Village")),
                 "lon": lon,
                 "lat": lat,
-                "capacity": pick(row, ("可容納人數", "容量人數", "新計算容量", "capacity")),
-                "floor": pick(row, ("地下樓層數", "地下避難樓層", "地下避難樓層數", "避難所在之地下樓層數", "floor")),
-                "category": pick(row, ("類別", "category")),
+                "capacity": pick(row, ("可容納人數", "容量人數", "分配容量", "新計算容量", "capacity", "Capacity", "容量")),
+                "floor": pick(row, ("地下樓層數", "地下避難樓層", "地下避難樓層數", "避難樓層", "避難所在之地下樓層數", "floor", "BasementLevelsNum")),
+                "category": pick(row, ("類別", "category", "Category")),
                 "coordQuality": quality,
                 "sourceId": nid,
                 "source": src,
@@ -1200,8 +1327,10 @@ def compact_point(rec: dict) -> dict:
         "x": rec.get("lon"),
         "y": rec.get("lat"),
         "s": rec.get("sourceId") or "",
-        "q": rec.get("coordQuality") or "",
     }
+    quality = rec.get("coordQuality") or ""
+    if quality and quality != "ok":
+        out["q"] = quality
     optional = {
         "town": "t",
         "village": "v",
@@ -1294,7 +1423,7 @@ def main() -> int:
     args = parser.parse_args()
     retrieved_dt = now_taipei()
     retrieved = retrieved_dt.strftime("%Y-%m-%d")
-    version = retrieved_dt.strftime("%Y.%m.%d") + "-4"
+    version = retrieved_dt.strftime("%Y.%m.%d") + "-5"
     WORK.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
 
@@ -1304,6 +1433,7 @@ def main() -> int:
         log("skip fetch; using cached report")
     else:
         report = fetch_all(retrieved)
+    apply_airraid_snapshots(report)
 
     log("== normalize points ==")
     shelters, shelter_bad = build_shelters(report, retrieved)
@@ -1407,6 +1537,7 @@ def main() -> int:
             "座標落在所載縣市界外超過 8 公里的點位移入隔離檔，不改寫原始座標，也不放到地圖上。",
             "淹水潛勢優先使用水利署全國定量情境檔；若該主機無法下載，改用水利署防災資訊網各縣市 SHP 內的 24 小時 350/650 毫米情境圖層。",
             "官方手冊授權待查證：提供原 PDF，搜尋用文字為逐字抽出並標頁碼。",
+            "基隆、宜蘭、南投、屏東、臺東防空資料使用已提交的官方快照；南投檔來自南投縣政府警察局公開頁，因 data.gov.tw 下載遭 403。雲林縣與嘉義縣仍未取得。",
         ],
     }
     manifest_path = OUT / "manifest.json"

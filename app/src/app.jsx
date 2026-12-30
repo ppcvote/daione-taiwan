@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import maplibregl from "maplibre-gl";
 import { GUIDES } from "./guides.js";
-import { idbClear, idbGet, idbSet } from "./db.js";
+import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
 import { buildIndex, searchIndex } from "./search.js";
 import { countyAt, formatDistance, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
@@ -44,6 +44,35 @@ const DATA_FILES = [
   "sources.json",
 ];
 
+const MAP_FILES = [
+  "manifest",
+  "shelters.json",
+  "airraid.json",
+  "aed.json",
+  "fire.json",
+  "police.json",
+  "eoc.json",
+  "boundary-county.geojson",
+  "sources.json",
+];
+
+function splitBundle(bundle) {
+  const map = {};
+  const rest = {};
+  for (const [key, value] of Object.entries(bundle || {})) {
+    if (MAP_FILES.includes(key)) map[key] = value;
+    else rest[key] = value;
+  }
+  return { map, rest };
+}
+
+async function saveSplitBundle(bundle) {
+  const { map, rest } = splitBundle(bundle);
+  await idbSet("bundle-map", map);
+  await idbSet("bundle-rest", rest);
+  await idbDelete("bundle");
+}
+
 const NEAR_KINDS = [
   ["shelters", "避難收容處所"],
   ["airraid", "防空避難"],
@@ -67,7 +96,7 @@ function expandRecord(rec, sources) {
     floor: rec.fl || "",
     placement: rec.pl || "",
     hours: rec.hr || "",
-    coordQuality: rec.q,
+    coordQuality: rec.q || "ok",
     sourceId: rec.s,
     source: sources?.[rec.s] || { datasetId: rec.s },
     type: "",
@@ -153,6 +182,11 @@ export function App() {
     notes: "",
   });
   const indexRef = useRef(null);
+  const workerRef = useRef(null);
+  const searchToken = useRef(0);
+  const dataRef = useRef(null);
+  const geoCache = useRef(new Map());
+  const [indexReady, setIndexReady] = useState(false);
   const mapNode = useRef(null);
   const mapRef = useRef(null);
   const [layerOn, setLayerOn] = useState({
@@ -194,8 +228,83 @@ export function App() {
     localStorage.setItem("theme", theme);
   }, [theme]);
 
+  function scheduleIndex(bundle) {
+    const docs = makeDocs(bundle);
+    setIndexReady(false);
+    workerRef.current?.terminate();
+    try {
+      const worker = new Worker(new URL("./search-worker.js", import.meta.url), { type: "module" });
+      workerRef.current = worker;
+      worker.onmessage = (event) => {
+        if (event.data?.type === "ready") setIndexReady(true);
+        if (event.data?.type === "results" && event.data.token === searchToken.current) {
+          setResults(event.data.results || []);
+        }
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+        indexRef.current = buildIndex(docs);
+        setIndexReady(true);
+      };
+      worker.postMessage({ type: "build", docs });
+    } catch {
+      indexRef.current = buildIndex(docs);
+      setIndexReady(true);
+    }
+  }
+
+  async function hydrateBundle(mapBundle, restBundle) {
+    const expandedMap = expandBundle({ ...mapBundle });
+    dataRef.current = expandedMap;
+    setManifest(expandedMap.manifest);
+    setData(expandedMap);
+    setReady(true);
+    const rest = restBundle || {};
+    const full = expandBundle({ ...mapBundle, ...rest });
+    dataRef.current = full;
+    setData(full);
+    scheduleIndex(full);
+  }
+
   useEffect(() => {
     (async () => {
+      const mapPromise = idbGet("bundle-map");
+      const restPromise = idbGet("bundle-rest");
+      const legacyPromise = idbGet("bundle");
+      let mapBundle = await mapPromise;
+      let restBundle = null;
+      if (!mapBundle?.manifest) {
+        const legacy = await legacyPromise;
+        if (legacy?.manifest) {
+          const split = splitBundle(legacy);
+          mapBundle = split.map;
+          restBundle = split.rest;
+          saveSplitBundle(legacy).catch(() => {});
+        }
+      }
+      if (mapBundle?.manifest) {
+        dataRef.current = mapBundle;
+        setManifest(mapBundle.manifest);
+        setData(mapBundle);
+        setReady(true);
+        localStorage.setItem("offline-prep-has-data", "1");
+        performance.mark("offline-prep-ready");
+        await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        const expandedMap = expandBundle({ ...mapBundle });
+        dataRef.current = expandedMap;
+        setData(expandedMap);
+        if (!restBundle) restBundle = await restPromise;
+        const full = expandBundle({ ...mapBundle, ...(restBundle || {}) });
+        dataRef.current = full;
+        setData(full);
+        scheduleIndex(full);
+      }
+      const savedKit = await idbGet("kit");
+      const savedChecks = await idbGet("checks");
+      setKit(migrateKit(savedKit, savedChecks));
+      const savedFamily = await idbGet("family");
+      if (savedFamily) setFamily(savedFamily);
       if (navigator.storage?.persist) {
         const already = await navigator.storage.persisted?.();
         if (already) setPersistState("已持久保存");
@@ -203,19 +312,6 @@ export function App() {
           const ok = await navigator.storage.persist();
           setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
         }
-      }
-      const savedKit = await idbGet("kit");
-      const savedChecks = await idbGet("checks");
-      setKit(migrateKit(savedKit, savedChecks));
-      const savedFamily = await idbGet("family");
-      if (savedFamily) setFamily(savedFamily);
-      const cached = await idbGet("bundle");
-      if (cached?.manifest) {
-        const expanded = expandBundle(cached);
-        setManifest(expanded.manifest);
-        setData(expanded);
-        indexRef.current = buildIndex(makeDocs(expanded));
-        setReady(true);
       }
       detectDataRoot().then((root) => { dataRootRef.current = root; }).catch(() => {});
       detectHandbookRoot().then(setHandbookRoot).catch(() => {});
@@ -226,6 +322,7 @@ export function App() {
         setEstimate(`已用約 ${used} MB，可用額度約 ${quota} MB`);
       });
     })().catch((err) => setError(String(err)));
+    return () => workerRef.current?.terminate();
   }, []);
 
   useEffect(() => {
@@ -279,12 +376,9 @@ export function App() {
           await cache.put(handbookRoot + book.file, new Response(buf, { headers: { "Content-Type": "application/pdf" } }));
         }
       }
-      const expanded = expandBundle(loaded);
-      await idbSet("bundle", loaded);
-      setManifest(man);
-      setData(expanded);
-      indexRef.current = buildIndex(makeDocs(expanded));
-      setReady(true);
+      await saveSplitBundle(loaded);
+      await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
+      localStorage.setItem("offline-prep-has-data", "1");
       setProgress(null);
     } catch (err) {
       setProgress(null);
@@ -315,22 +409,43 @@ export function App() {
   }, [here, data, manualCounty]);
 
   useEffect(() => {
-    if (tab !== "search" || !indexRef.current) return;
+    if (tab !== "search" || !indexReady) return;
+    if (workerRef.current) {
+      const token = searchToken.current + 1;
+      searchToken.current = token;
+      workerRef.current.postMessage({ type: "search", token, query });
+      return;
+    }
     setResults(searchIndex(indexRef.current, query));
-  }, [query, tab, ready]);
+  }, [query, tab, indexReady]);
 
-  function visibleRecords(key) {
-    const records = data?.[key + ".json"]?.records || [];
+  function visibleRecords(key, bundle = dataRef.current || data) {
+    const records = bundle?.[key + ".json"]?.records || [];
     if (!here) return records;
     return recordsNear(records, here, hereCounty, key === "airraid" ? 20000 : 30000);
   }
 
+  function geoFor(key, records) {
+    const hit = geoCache.current.get(key);
+    if (hit?.records === records) return hit.geo;
+    const geo = recordsToGeoJSON(records);
+    geoCache.current.set(key, { records, geo });
+    return geo;
+  }
+
   useEffect(() => {
-    if (tab !== "map" || !ready || !mapNode.current || !data) return;
-    if (mapRef.current) {
-      mapRef.current.resize();
+    const canBootMap = ready || localStorage.getItem("offline-prep-has-data") === "1";
+    if (tab !== "map") {
+      mapRef.current?.remove();
+      mapRef.current = null;
       return;
     }
+    if (mapRef.current) {
+      mapRef.current.resize();
+      if (ready) mapRef.current.__paintLayers?.();
+      return;
+    }
+    if (!canBootMap || !mapNode.current) return;
     let map;
     try {
       map = new maplibregl.Map({
@@ -352,11 +467,15 @@ export function App() {
       setError("此地圖需要 WebGL。請改用清單與附近搜尋。");
       return;
     }
+    performance.mark("offline-prep-map-created");
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    map.on("load", () => {
+    const paintLayers = () => {
+      if (!dataRef.current?.["shelters.json"] || map.getSource("shelters")) return;
+      performance.mark("offline-prep-map-load");
+      const bundle = dataRef.current || data;
       const addLine = (id, file, color, width) => {
-        const geo = data[file];
-        if (!geo) return;
+        const geo = bundle?.[file] || dataRef.current?.[file];
+        if (!geo || map.getSource(id)) return;
         map.addSource(id, { type: "geojson", data: geo });
         map.addLayer({
           id,
@@ -366,11 +485,12 @@ export function App() {
         });
       };
       addLine("county", "boundary-county.geojson", "#234338", 1.8);
-      addLine("town", "boundary-town.geojson", "#6d847a", 0.7);
-      for (const [key, , color] of LAYERS) {
+      const addPointLayer = (key) => {
+        if (map.getSource(key)) return;
+        const color = LAYERS.find(([id]) => id === key)?.[2] || "#1d4e89";
         map.addSource(key, {
           type: "geojson",
-          data: recordsToGeoJSON(visibleRecords(key)),
+          data: geoFor(key, visibleRecords(key, dataRef.current || bundle)),
           cluster: true,
           clusterRadius: 48,
           clusterMaxZoom: 14,
@@ -380,7 +500,7 @@ export function App() {
           type: "circle",
           source: key,
           filter: ["has", "point_count"],
-          layout: { visibility: layerOn[key] ? "visible" : "none" },
+          layout: { visibility: "visible" },
           paint: {
             "circle-color": color,
             "circle-radius": ["step", ["get", "point_count"], 18, 40, 22, 200, 28],
@@ -392,7 +512,7 @@ export function App() {
           type: "circle",
           source: key,
           filter: ["!", ["has", "point_count"]],
-          layout: { visibility: layerOn[key] ? "visible" : "none" },
+          layout: { visibility: "visible" },
           paint: {
             "circle-radius": key === "airraid" ? 7 : 9,
             "circle-color": color,
@@ -412,10 +532,21 @@ export function App() {
         map.on("click", key, (e) => {
           if (pickModeRef.current) return;
           const id = e.features?.[0]?.properties?.id;
-          const rec = (data[key + ".json"]?.records || []).find((r) => r.id === id);
+          const found = (dataRef.current?.[key + ".json"]?.records || []).find((r) => r.id === id);
+          const rec = found ? expandRecord(found, dataRef.current?.["sources.json"]) : null;
           if (rec) setSelected(rec);
         });
+      };
+      addPointLayer("shelters");
+      addPointLayer("aed");
+      if (mapNode.current) mapNode.current.dataset.pointsReady = "1";
+      performance.mark("offline-prep-points");
+      addPointLayer("airraid");
+      performance.mark("offline-prep-airraid");
+      for (const key of ["fire", "police", "eoc"]) {
+        if (layerOn[key]) addPointLayer(key);
       }
+      map.__addPointLayer = addPointLayer;
       map.on("click", (e) => {
         if (!pickModeRef.current) return;
         applyHere({ lat: e.lngLat.lat, lon: e.lngLat.lng, label: "地圖選點" }, { zoom: 15 });
@@ -425,21 +556,52 @@ export function App() {
         placeMarker(map, hereRef.current);
         map.jumpTo({ center: [hereRef.current.lon, hereRef.current.lat], zoom: 15 });
       }
+      requestAnimationFrame(() => {
+        addLine("town", "boundary-town.geojson", "#6d847a", 0.7);
+      });
       restoreBasemap(map).catch(() => {});
+    };
+    map.__paintLayers = paintLayers;
+    map.on("load", () => {
+      performance.mark("offline-prep-map-style");
+      paintLayers();
     });
     mapRef.current = map;
-    return () => {
-      markerRef.current?.remove();
-      markerRef.current = null;
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [tab, ready, data]);
+  }, [tab, ready]);
+
+  useEffect(() => () => {
+    markerRef.current?.remove();
+    markerRef.current = null;
+    mapRef.current?.remove();
+    mapRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !data || !map || !map.isStyleLoaded() || map.getSource("shelters")) return;
+    map.__paintLayers?.();
+  }, [ready, data, tab]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const towns = data?.["boundary-town.geojson"];
+    if (!map || !towns || !map.isStyleLoaded() || map.getSource("town")) return;
+    map.addSource("town", { type: "geojson", data: towns });
+    map.addLayer({
+      id: "town",
+      type: "line",
+      source: "town",
+      paint: { "line-color": "#6d847a", "line-width": 0.7 },
+    });
+  }, [data, tab, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
     for (const key of Object.keys(layerOn)) {
+      if (layerOn[key] && LAYERS.some(([id]) => id === key) && !map.getSource(key)) {
+        map.__addPointLayer?.(key);
+      }
       for (const id of [key, key + "-cluster"]) {
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", layerOn[key] ? "visible" : "none");
       }
@@ -456,7 +618,8 @@ export function App() {
     if (!map || !data || !map.isStyleLoaded()) return;
     for (const [key] of LAYERS) {
       const source = map.getSource(key);
-      if (source?.setData) source.setData(recordsToGeoJSON(visibleRecords(key)));
+      if (source?.setData) source.setData(geoFor(key, visibleRecords(key)));
+      else if (layerOn[key]) map.__addPointLayer?.(key);
     }
     if (here) placeMarker(map, here);
   }, [here, hereCounty, data]);
@@ -652,7 +815,8 @@ export function App() {
     await idbSet("family", next);
   }
 
-  const mapMode = ready && tab === "map";
+  const bootMap = tab === "map" && (ready || localStorage.getItem("offline-prep-has-data") === "1");
+  const mapMode = bootMap;
 
   return (
     <>
@@ -668,7 +832,7 @@ export function App() {
       </div>
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
-        {!ready ? (
+        {!ready && !bootMap ? (
           <DownloadPanel
             progress={progress}
             onDownload={downloadAll}
@@ -678,7 +842,7 @@ export function App() {
           />
         ) : null}
 
-        {ready && tab === "map" ? (
+        {bootMap ? (
           <section class="map-shell">
             <div class="map-toolbar no-print">
               <button class="primary locate-main" onClick={locate} disabled={locateBusy}>
@@ -705,8 +869,8 @@ export function App() {
                 {[
                   ["debris", "土石流"],
                   ["landslide", "大規模崩塌"],
-                  ["flood350", "淹水 24h 350mm"],
-                  ["flood650", "淹水 24h 650mm"],
+                  ["flood350", "淹水 350mm"],
+                  ["flood650", "淹水 650mm"],
                   ["village", "村里界"],
                 ].map(([key, label]) => (
                   <label key={key}>
@@ -781,7 +945,7 @@ export function App() {
               </div>
             ) : null}
             <p class="map-attr muted">
-              {basemapNote || "底圖可下載國土測繪中心臺灣通用電子地圖（依縣市、較低縮放）。未下載時顯示官方行政區界。"}
+              {basemapNote || "未下載縣市底圖時，顯示官方行政區界。"}
               {" "}定位只留在這支手機。
               {here ? ` 目前位置：${here.label}。` : ""}
             </p>
@@ -799,7 +963,7 @@ export function App() {
                 enterkeyhint="search"
               />
             </label>
-            <p class="muted">可搜尋名稱、地址、縣市，以及官方手冊逐字內容。</p>
+            <p class="muted">{indexReady ? "可搜尋名稱、地址、縣市，以及官方手冊逐字內容。" : "正在準備搜尋索引，地圖可以先使用。"}</p>
             <div class="stack">
               {results.map((hit) => (
                 <button
@@ -1143,6 +1307,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
   async function removeOffline() {
     const savedFamily = keepFamily ? await idbGet("family") : null;
     await idbClear();
+    localStorage.removeItem("offline-prep-has-data");
     if (savedFamily) await idbSet("family", savedFamily);
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));

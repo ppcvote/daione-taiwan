@@ -1,0 +1,89 @@
+{
+  "license": "政府資料開放授權條款－第1版",
+  "licenseUrl": "https://data.gov.tw/license",
+  "note": "Official snapshots retrieved on another network because this build host could not download the county files. Files are unmodified. Yunlin 37544 and Chiayi County 122729 remain unavailable.",
+  "datasets": {
+    "167234": {
+      "county": "基隆市",
+      "agency": "基隆市警察局",
+      "file": "基隆市_167234.ods",
+      "sheet": "基隆市警察局總表",
+      "downloadUrl": "https://www.klg.gov.tw/cht/upload/AirDefenseLocation.ods",
+      "datasetUrl": "https://data.gov.tw/dataset/167234",
+      "retrievedAt": "2026-12-31T05:40:38+08:00",
+      "dataDate": "113年起公告",
+      "sha256": "fad6cc596c76bf614c53a24de89f8c166caa19bbd51f0401912fd5d7e6dd2f47",
+      "bytes": 265815,
+      "rows": 1198,
+      "note": "Use only the master sheet. Precinct sheets duplicate it."
+    },
+    "151608": {
+      "county": "宜蘭縣",
+      "agency": "宜蘭縣政府警察局",
+      "file": "宜蘭縣_151608.csv",
+      "downloadUrl": "https://opendataap2.e-land.gov.tw/./resource/files/2025-05-06/c91e84872e88d1d5bb61e8a6d756d4c8.csv",
+      "datasetUrl": "https://data.gov.tw/dataset/151608",
+      "retrievedAt": "2026-12-31T05:40:38+08:00",
+      "dataDate": "2025-03-01",
+      "sha256": "50490e5f78c46827514df0b0e48c0a877ff96acfb49d03edfe6663dfbb02f5a9",
+      "bytes": 144486,
+      "rows": 642,
+      "encoding": "UTF-8",
+      "note": "CSV line 1 is a title and line 2 is the form date. Header starts on line 3 and includes quoted line breaks."
+    },
+    "151011": {
+      "county": "南投縣",
+      "agency": "南投縣政府警察局",
+      "file": "南投縣_151011.xlsx",
+      "sheet": "Sheet1",
+      "downloadUrl": "https://www.ncpd.gov.tw/df_ufiles/h/%E5%8D%97%E6%8A%95%E7%B8%A3%E6%94%BF%E5%BA%9C%E8%AD%A6%E5%AF%9F%E5%B1%80%E5%B0%8D%E5%A4%96%E9%96%8B%E6%94%BE%E9%98%B2%E7%A9%BA%E7%96%8F%E6%95%A3%E9%81%BF%E9%9B%A3%E8%A8%AD%E6%96%BD%E8%AA%BF%E6%9F%A5%E8%A1%A8-1.xlsx",
+      "pageUrl": "https://www.ncpd.gov.tw/form/Details.aspx?Parser=2,9,1275,,,,2494",
+      "datasetUrl": "https://data.gov.tw/dataset/151011",
+      "retrievedAt": "2026-12-31T05:41:51+08:00",
+      "dataDate": "2026-06-30",
+      "sha256": "307757066b7a92400c81fbba6a89e10bda6e620af6f058ecbe43fbe13304f3e0",
+      "bytes": 55282,
+      "rows": 461,
+      "note": "data.gov.tw CSV download returned HTTP 403. This file is the official Nantou County Police Bureau spreadsheet. Capacity column is 分配容量. License recorded from data.gov.tw dataset 151011; the police page does not itemize the license."
+    },
+    "151578": {
+      "county": "屏東縣",
+      "agency": "屏東縣政府警察局",
+      "file": "屏東縣_151578.json",
+      "downloadUrl": "https://www-ws.pthg.gov.tw/Upload/2015pthg/0/relfile/0/0/98f91a27-2c60-4816-9eae-0074cd9497eb.json",
+      "datasetUrl": "https://data.gov.tw/dataset/151578",
+      "retrievedAt": "2026-12-31T05:40:40+08:00",
+      "dataDate": "見資料集頁面詮釋資料",
+      "sha256": "ffa4ef959f49b6c579d68f3c2abc6f0a9d84aced6b20a6669b433d8f2d834c78",
+      "bytes": 659650,
+      "rows": 1649,
+      "encoding": "UTF-8"
+    },
+    "173142": {
+      "county": "臺東縣",
+      "agency": "臺東縣警察局",
+      "file": "臺東縣_173142.xlsx",
+      "sheet": "臺東縣",
+      "downloadUrl": "https://ttone.taitung.gov.tw/download?id=2O4rZwnteb2xUNbJGB1uyw%3D%3D",
+      "datasetUrl": "https://data.gov.tw/dataset/173142",
+      "retrievedAt": "2026-12-31T05:40:40+08:00",
+      "dataDate": "見資料集頁面詮釋資料",
+      "sha256": "a236626ebee36fa5dc27f16f3d1cb1f88b6cdf84a871bafcd3448bf0344ae589",
+      "bytes": 115338,
+      "rows": 313,
+      "note": "Header is on row 2. Trailing blank columns and rows are ignored."
+    }
+  },
+  "gaps": [
+    {
+      "datasetId": "37544",
+      "county": "雲林縣",
+      "reason": "Official Yunlin hosts returned HTTP 403. No unofficial mirror was used."
+    },
+    {
+      "datasetId": "122729",
+      "county": "嘉義縣",
+      "reason": "Official Chiayi County hosts failed TLS. Alternate datasets 150915 and 27087 were Not Available. No unofficial mirror was used."
+    }
+  ]
+}

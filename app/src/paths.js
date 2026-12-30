@@ -4,7 +4,7 @@ const HANDBOOK_ROOTS = ["/handbooks/", "/__cursor/assets/handbooks/"];
 async function firstOk(roots, file) {
   for (const root of roots) {
     try {
-      const res = await fetch(root + file, { cache: "no-store" });
+      const res = await fetch(root + file);
       if (res.ok) return { root, res };
     } catch {
       // Try the next published location.
@@ -19,9 +19,16 @@ export async function detectDataRoot() {
 }
 
 export async function detectHandbookRoot() {
+  const file = "quanmin-guofang-yingbian-shouce.pdf";
+  if (typeof caches !== "undefined") {
+    for (const root of HANDBOOK_ROOTS) {
+      const hit = await caches.match(root + file);
+      if (hit) return root;
+    }
+  }
   for (const root of HANDBOOK_ROOTS) {
     try {
-      const res = await fetch(root + "quanmin-guofang-yingbian-shouce.pdf", { method: "HEAD", cache: "no-store" });
+      const res = await fetch(root + file, { method: "HEAD" });
       if (res.ok) return root;
     } catch {
       // Try the next published location.

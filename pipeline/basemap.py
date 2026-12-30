@@ -148,6 +148,29 @@ def load_tiles(con: sqlite3.Connection, zooms, bbox=None) -> list[tuple[int, int
     return out
 
 
+def existing_basemap() -> dict | None:
+    manifest_path = ROOT / "app" / "public" / "data" / "manifest.json"
+    overview = OUT / "overview.pmtiles"
+    if not manifest_path.exists() or not overview.exists():
+        return None
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8")).get("basemap")
+    except json.JSONDecodeError:
+        return None
+    if not previous or not previous.get("counties"):
+        return None
+    if MBTILES.exists() and overview.stat().st_mtime < MBTILES.stat().st_mtime:
+        return None
+    for entry in previous["counties"]:
+        path = ROOT / "app" / "public" / "data" / entry["path"]
+        if not path.exists() or sha256_file(path) != entry.get("sha256"):
+            return None
+    if sha256_file(overview) != (previous.get("overview") or {}).get("sha256"):
+        return None
+    print("basemap unchanged; reusing sliced PMTiles", flush=True)
+    return previous
+
+
 def build_basemap() -> dict | None:
     if not MBTILES.exists():
         print("basemap skipped: MBTiles not downloaded", flush=True)
@@ -155,6 +178,9 @@ def build_basemap() -> dict | None:
     if not COUNTY_GEOJSON.exists():
         print("basemap skipped: county boundaries missing", flush=True)
         return None
+    reused = existing_basemap()
+    if reused:
+        return reused
 
     OUT.mkdir(parents=True, exist_ok=True)
     counties = json.loads(COUNTY_GEOJSON.read_text(encoding="utf-8"))
