@@ -1515,7 +1515,7 @@ def main() -> int:
     basemap_info = build_basemap()
 
     files = []
-    optional_names = {"fault-zones.geojson"}
+    optional_names = {"fault-zones.geojson", "gas.json", "flood-24h650.geojson"}
     for path in sorted(OUT.glob("*")):
         if path.is_file() and path.name != "manifest.json":
             files.append({

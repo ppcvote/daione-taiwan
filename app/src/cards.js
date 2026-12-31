@@ -109,6 +109,21 @@ export const QUICK_CARDS = [
       { text: "行政院「即時新聞澄清」專區 https://www.ey.gov.tw/Page/5519E969E8931E4E", ...DEFENSE, page: "16" },
     ],
   },
+  {
+    id: "card-nuclear",
+    title: "核子事故",
+    scenario: "核子事故",
+    links: [
+      { label: "查看核安集結點", action: "map", layer: "nuclear-assembly" },
+    ],
+    steps: [
+      { text: "聽到警報後，立即進入室內關閉門窗，將空調調整為室內循環模式。", ...DEFENSE, page: "40" },
+      { text: "打開電視機、收音機、手機等，隨時注意簡訊與政府發布資訊，掌握災害的現況。", ...DEFENSE, page: "40" },
+      { text: "政府會在適當時機發布民眾配合的措施，例如疏散、服用碘片等。另碘片屬於藥品，請勿擅自服用。", ...DEFENSE, page: "41" },
+      { text: "請立即進入室內 ( 以地下設施或水泥建築物為佳 )，並關閉門窗。", ...DEFENSE, page: "41" },
+    ],
+    note: "集結點與收容處所只列核安會開放資料。是否疏散，以政府指示為準。",
+  },
 ];
 
 export const ALERT_CARDS = [

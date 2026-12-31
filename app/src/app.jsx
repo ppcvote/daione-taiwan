@@ -71,7 +71,6 @@ const DATA_FILES = [
   "debris.geojson",
   "landslide.geojson",
   "flood-24h350.geojson",
-  "flood-24h650.geojson",
   "handbook-pages.json",
   "sources.json",
 ];
@@ -577,6 +576,9 @@ export function App() {
       if (previousRest["gas.json"] && !loaded["gas.json"]) {
         loaded["gas.json"] = previousRest["gas.json"];
       }
+      if (previousRest["flood-24h650.geojson"] && !loaded["flood-24h650.geojson"]) {
+        loaded["flood-24h650.geojson"] = previousRest["flood-24h650.geojson"];
+      }
       localStorage.setItem("offline-prep-updated-at", new Date().toISOString());
       setUpdateDiff(describeUpdate(before, man));
       await saveSplitBundle(loaded);
@@ -832,7 +834,7 @@ export function App() {
     for (const id of ["village", "debris", "landslide", "flood350", "flood650", "epz", "fault"]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", layerOn[id] ? "visible" : "none");
     }
-  }, [layerOn, tab, ready]);
+  }, [layerOn, tab, ready, data]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1006,6 +1008,32 @@ export function App() {
       rest["gas.json"] = parsed;
       await idbSet("bundle-rest", rest);
       scheduleIndex(next);
+    } catch (err) {
+      setError(err.message || String(err));
+    }
+  }
+
+  async function downloadFlood650() {
+    setError("");
+    try {
+      const cache = await caches.open("offline-prep-data");
+      const dataRoot = dataRootRef.current || await detectDataRoot();
+      const res = await fetchDataFile(dataRoot, "flood-24h650.geojson");
+      if (!res.ok) throw new Error("無法下載淹水 650 毫米圖層");
+      const buf = await res.arrayBuffer();
+      const expected = (manifest?.files || []).find((f) => f.path === "flood-24h650.geojson");
+      if (expected) {
+        const hex = await sha256Hex(buf);
+        if (hex !== expected.sha256) throw new Error("淹水 650 毫米圖層雜湊不符");
+      }
+      await cache.put(dataRoot + "flood-24h650.geojson", new Response(buf, { headers: { "Content-Type": "application/geo+json" } }));
+      const geo = JSON.parse(new TextDecoder().decode(buf));
+      const next = { ...(dataRef.current || data || {}), "flood-24h650.geojson": geo };
+      dataRef.current = next;
+      setData(next);
+      const rest = (await idbGet("bundle-rest")) || {};
+      rest["flood-24h650.geojson"] = geo;
+      await idbSet("bundle-rest", rest);
     } catch (err) {
       setError(err.message || String(err));
     }
@@ -1277,6 +1305,10 @@ export function App() {
             installEvent={installEvent}
             estimate={estimate}
             shareStatus={shareStatus}
+            easyMode={easyMode}
+            onEasy={() => setEasyMode(true)}
+            onGuide={() => { location.hash = "#/guide"; }}
+            onKit={() => { location.hash = "#/kit"; }}
           />
         ) : null}
 
@@ -1296,6 +1328,9 @@ export function App() {
               </button>
               <button onClick={downloadBasemap}>下載底圖</button>
             </div>
+            {(hereCounty === "雲林縣" || hereCounty === "嘉義縣" || hereCounty === "金門縣") ? (
+              <p class="card map-gap" role="status">這個縣市的官方防空清冊這次沒有可用的本縣點位。地圖上的防空點可能在鄰近縣市，不代表附近沒有避難處。請看現場「防空避難」標示，並聽警方與村里通知。</p>
+            ) : null}
             {layerPanel ? (
               <div class="layer-sheet" role="group" aria-label="圖層">
                 <details class="layer-note">
@@ -1329,7 +1364,10 @@ export function App() {
                     <input
                       type="checkbox"
                       checked={!!layerOn[key]}
-                      onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
+                      onChange={(e) => {
+                        if (key === "flood650" && e.target.checked && !data?.["flood-24h650.geojson"]) downloadFlood650();
+                        setLayerOn({ ...layerOn, [key]: e.target.checked });
+                      }}
                     />
                     {label}
                   </label>
@@ -1457,6 +1495,7 @@ export function App() {
               kit={kit}
               family={family}
               persistState={persistState}
+              onEasy={() => setEasyMode(true)}
               onNear={() => {
                 location.hash = "#/map";
                 setNearSheet(true);
@@ -1615,7 +1654,7 @@ export function App() {
                 <strong>{item.name}</strong>
                 <div>{formatDistance(item.meters)} · 向{item.dirLabel}</div>
                 <div class="muted">{item.address}</div>
-                <PlaceMeta place={item} />
+                <PlaceMeta place={{ ...item, type: item.type || nearType }} />
               </article>
             ))}
           </section>
@@ -1651,6 +1690,8 @@ export function App() {
             faultReady={!!data?.["fault-zones.geojson"]}
             onDownloadGas={downloadGas}
             gasReady={!!data?.["gas.json"]}
+            onDownloadFlood650={downloadFlood650}
+            flood650Ready={!!data?.["flood-24h650.geojson"]}
             largeText={largeText}
             setLargeText={setLargeText}
             highContrast={highContrast}
@@ -1683,12 +1724,17 @@ export function App() {
   );
 }
 
-function DownloadPanel({ progress, onDownload, onImport, persistState, installEvent, estimate, shareStatus }) {
+function DownloadPanel({ progress, onDownload, onImport, persistState, installEvent, estimate, shareStatus, easyMode, onEasy, onGuide, onKit }) {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section class="card stack">
       <h2>下載離線資料</h2>
-      <p>第一次使用請在有網路時下載全部資料。完成後，飛航模式仍可查地圖、搜尋與指引。</p>
+      <p>地圖和搜尋要先下載。指引、警報說明和避難包清單現在就能看。</p>
+      <div class="row">
+        <button onClick={onGuide}>先看指引</button>
+        <button onClick={onKit}>先看避難包</button>
+        {!easyMode ? <button onClick={onEasy}>改用簡易顯示</button> : null}
+      </div>
       <p class="muted">儲存狀態：{persistState}</p>
       {estimate ? <p class="muted">{estimate}</p> : null}
       <button class="primary" onClick={onDownload} disabled={!!progress}>下載全部離線資料</button>
@@ -1717,9 +1763,10 @@ function PlaceCard({ place, onCopy, onOpen }) {
       <span class={"place-badge " + kind}>{layerLabel(kind) || "地點"}</span>
       <h2>{place.name}</h2>
       <p>{place.address || "官方清單未列地址"}</p>
-      {place.grade ? <p>緊急醫療能力：{place.grade}</p> : null}
+      {place.type === "hospitals" && (place.hazards || place.grade) ? <p>緊急醫療能力：{place.hazards || place.grade}</p> : null}
+      {place.type === "water" && place.grade ? <p>{place.grade}</p> : null}
       {place.meters != null ? <p>{formatDistance(place.meters)} · 向{place.dirLabel}</p> : null}
-      {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋，不放到地圖上。{place.geocode ? ` ${place.geocode}` : ""}</p> : null}
+      {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋。</p> : null}
       <div class="place-actions">
         {onCopy ? <button onClick={onCopy}><Icon name="copy" size={18} /> 複製地址</button> : null}
         {onOpen && Number.isFinite(place.lat) && Number.isFinite(place.lon) ? <button onClick={onOpen}><Icon name="external" size={18} /> 用其他地圖開啟</button> : null}
@@ -1734,12 +1781,11 @@ function PlaceMeta({ place }) {
   return (
     <p class="muted">
       {place.capacity ? `容量 ${place.capacity}。` : ""}
-      {place.hazards && place.hazards !== place.grade ? `適用：${place.hazards}。` : ""}
+      {place.floor ? `樓層 ${place.floor}。` : ""}
+      {place.type !== "hospitals" && place.hazards ? `適用：${place.hazards}。` : ""}
       {place.phone ? `電話 ${place.phone}。` : ""}
-      {place.grade ? `${place.grade}。` : ""}
-      {place.coordQuality && place.coordQuality !== "ok" ? "這筆沒有可上圖的官方座標，只供搜尋。" : ""}
-      {place.coordQuality === "fixed_swapped" ? "座標欄位曾互換，已依臺灣範圍改正。" : ""}
-      來源：{src.agency || "見資料清單"}；資料集 {src.datasetId || place.sourceId}；下載日 {src.retrievedAt || "見清單"}；{src.license || ""}
+      {place.coordQuality === "fixed_swapped" ? "座標已依臺灣範圍改正。" : ""}
+      來源：{src.agency || "資料清單"}
     </p>
   );
 }
@@ -1747,19 +1793,18 @@ function PlaceMeta({ place }) {
 function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus }) {
   return (
     <section>
-      <p class="muted">避難包清單在「避難包」分頁。這裡的步驟都照官方原文，方便你對照。</p>
+      <p class="muted">步驟照官方原文，頁碼寫在各段後面。</p>
       <button onClick={() => { location.hash = "#/kit"; }}>打開避難包清單</button>
       <h2>情境速查卡</h2>
-      <p class="muted">每一步都摘錄官方手冊或消防署、警政與災害防救公開頁，並標頁碼或網址。這不是本庫自行撰寫的建議。</p>
       {QUICK_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
           <h3>{card.title}</h3>
           {card.steps.map((step, index) => (
             <div class="quote step" key={step.text}>
-              <p><span class="step-num">{index + 1}</span>{step.text}</p>
-              <p class="muted">來源：{step.source}，{step.page}。<a href={step.url}>官方頁面</a></p>
+              <p><span class="step-num">{index + 1}</span>{step.text} <span class="muted">（{step.page}）</span></p>
             </div>
           ))}
+          <p class="muted">來源：{[...new Set(card.steps.map((step) => step.source))].join("、")}。<a href={card.steps[0].url}>官方頁面</a></p>
           {card.note ? <p class="muted">{card.note}</p> : null}
           <div class="row">
             {card.links.map((link) => (
@@ -1776,10 +1821,10 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
           {card.sections.map((sec) => (
             <div class="quote step" key={sec.heading}>
               <strong>{sec.heading}</strong>
-              <p>{sec.quote}</p>
-              <p class="muted">來源：{sec.source}，{sec.page}。<a href={sec.url}>官方頁面</a></p>
+              <p>{sec.quote} <span class="muted">（{sec.page}）</span></p>
             </div>
           ))}
+          <p class="muted">來源：{[...new Set(card.sections.map((sec) => sec.source))].join("、")}。{[...new Set(card.sections.map((sec) => sec.url).filter(Boolean))].map((url, index) => <span key={url}>{index ? " " : ""}<a href={url}>官方頁面</a></span>)}</p>
           {card.audio?.length ? (
             <div class="stack">
               <button onClick={onDownloadAudio}>下載官方警報示範音</button>
@@ -1799,18 +1844,18 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
         </article>
       ))}
       <h2>官方指引摘錄</h2>
-      <p class="muted">以下為官方手冊逐字摘錄，不是本庫改寫的建議。手冊授權待查證，請以原 PDF 為準。</p>
+      <p class="muted">以下為官方手冊逐字摘錄。請以原 PDF 為準。</p>
       {GUIDES.map((guide) => (
         <article class="card" key={guide.id} id={guide.id}>
           <h3>{guide.title}</h3>
           {guide.sections.map((sec) => (
             <div class="quote" key={sec.heading}>
               <strong>{sec.heading}</strong>
-              <p>{sec.quote}</p>
+              <p>{sec.quote} <span class="muted">（頁 {sec.page}）</span></p>
               {sec.note ? <p class="muted">{sec.note}</p> : null}
-              <p class="muted">來源：{sec.source}，頁 {sec.page}。<a href={sec.url}>官方頁面</a></p>
             </div>
           ))}
+          <p class="muted">來源：{[...new Set(guide.sections.map((sec) => sec.source))].join("、")}。{[...new Set(guide.sections.map((sec) => sec.url).filter(Boolean))].map((url, index) => <span key={url}>{index ? " " : ""}<a href={url}>官方頁面</a></span>)}</p>
         </article>
       ))}
       {manifest?.handbooks?.length ? (
@@ -1968,7 +2013,7 @@ function EasyHome({ onNear, onGuide, onKit, onFamily, onReady }) {
   );
 }
 
-function HomeScreen({ manifest, ready, kit, family, persistState, onNear, onSearch, onGuide, onKit, onReady }) {
+function HomeScreen({ manifest, ready, kit, family, persistState, onNear, onSearch, onGuide, onKit, onReady, onEasy }) {
   const progress = kitProgress(kit);
   const familyOk = Object.values(family || {}).some((value) => String(value || "").trim());
   const checks = [ready, progress.pct >= 100, familyOk, persistState === "已持久保存"];
@@ -1993,6 +2038,7 @@ function HomeScreen({ manifest, ready, kit, family, persistState, onNear, onSear
       </article>
       <div class="home-actions">
         <button class="primary" onClick={onNear}>附近避難</button>
+        <button onClick={onEasy}>改用簡易顯示</button>
       </div>
       <div class="tile-grid">
         <button class="tile" onClick={onSearch}><Icon name="search" /><strong>搜尋地點</strong><span class="muted">巷弄、名稱、地址</span></button>
@@ -2097,7 +2143,7 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownload, onDownloadFaults, faultReady, onDownloadGas, gasReady, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownload, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
@@ -2179,7 +2225,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <p>{estimate}</p>
         <p>儲存狀態：{persistState}</p>
         {manifest ? <p>核心資料約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
-        {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區與中油加油站。斷層圖層是範圍，不是斷層線。</p> : null}
+        {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區、中油加油站、淹水 650 毫米圖層。斷層圖層是範圍，不是斷層線。</p> : null}
         {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方門牌比對座標，其餘保留地址供搜尋。</p> : null}
         {manifest?.epz ? <p>核安計畫區村里 {manifest.epz.count || 0} 個，由公告名單套疊村里界產生。</p> : null}
         {manifest?.basemap ? (
@@ -2193,6 +2239,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
           <button onClick={onDownloadFaults}>{faultReady ? "已保存斷層敏感區圖層" : "下載選用的斷層敏感區圖層"}</button>
         ) : null}
         <button onClick={onDownloadGas}>{gasReady ? "已保存中油加油站" : "下載選用的中油加油站"}</button>
+        <button onClick={onDownloadFlood650}>{flood650Ready ? "已保存淹水 650 毫米圖層" : "下載選用的淹水 650 毫米圖層"}</button>
         <p class="muted">中油加油站只含官方開放資料裡的自營站與加盟站，不是全部品牌。</p>
         {installEvent ? <button onClick={() => installEvent.prompt()}>安裝到手機</button> : null}
         <p>iPhone 請用 Safari 的分享選單「加入主畫面」。</p>

@@ -304,6 +304,14 @@ main.map-main {
 }
 .map-toolbar button.primary { background: var(--accent); color: var(--accent-ink); }
 .locate-main { min-width: 7.2rem; font-weight: 700; }
+.map-gap {
+  position: absolute;
+  top: 108px;
+  left: 8px;
+  right: 8px;
+  z-index: 4;
+  margin: 0;
+}
 #map { position: absolute; inset: 0; height: 100%; border-radius: 0; overflow: hidden; border: 0; margin: 0; }
 .locate-fab {
   position: absolute;
