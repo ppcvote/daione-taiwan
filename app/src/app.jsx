@@ -2444,6 +2444,8 @@ function coordNote(place) {
   if (quality === "doorplate_exact") return "座標來自官方門牌位置資料的精確比對。";
   if (quality === "doorplate_primary") return "座標比對到官方地址所列的第一個門牌。其他門牌沒有另標一點。";
   if (quality === "approximate_osm") return "這是約略位置，不是官方門牌座標。";
+  if (quality === "official_cdc_coordinate") return "座標來自疾病管制署官方醫療院所清單。";
+  if (quality === "official_county_coordinate") return "座標來自縣市政府官方醫療院所清單。";
   return "";
 }
 
@@ -3216,7 +3218,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         {manifest?.generatedAt ? <p>資料日期：{formatWhen(manifest.generatedAt)}</p> : null}
         {manifest ? <p>核心資料約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
         {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區、中油加油站、淹水 650 毫米圖層。斷層圖層是範圍，不是斷層線。</p> : null}
-        {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方門牌比對座標，其餘保留地址供搜尋。</p> : null}
+        {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方座標，其餘保留地址供搜尋。</p> : null}
         {manifest?.epz ? <p>核安計畫區村里 {manifest.epz.count || 0} 個，由公告名單套疊村里界產生。</p> : null}
         {manifest?.basemap ? (
           <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。</p>

@@ -1,0 +1,74 @@
+{
+  "enabled": true,
+  "terms": [
+    "營區",
+    "軍營",
+    "指揮部",
+    "軍事基地",
+    "空軍基地",
+    "海軍基地",
+    "陸軍基地"
+  ],
+  "ignorePhrases": [
+    "左營區",
+    "新營區",
+    "柳營區",
+    "下營區",
+    "童軍營區",
+    "童軍營"
+  ],
+  "bareBaseIsNotMilitary": "基地",
+  "layers": {
+    "shelters": {
+      "before": 5840,
+      "removed": 24,
+      "after": 5816,
+      "termCounts": {
+        "營區": 22,
+        "指揮部": 2
+      }
+    },
+    "shelters-quarantine": {
+      "before": 120,
+      "removed": 2,
+      "after": 118,
+      "termCounts": {
+        "營區": 2
+      }
+    },
+    "nuclear-shelter": {
+      "before": 25,
+      "removed": 4,
+      "after": 21,
+      "termCounts": {
+        "營區": 4
+      }
+    },
+    "nuclear-shelter-quarantine": {
+      "before": 2,
+      "removed": 1,
+      "after": 1,
+      "termCounts": {
+        "營區": 1
+      }
+    },
+    "airraid": {
+      "before": 77784,
+      "removed": 4,
+      "after": 77780,
+      "termCounts": {
+        "營區": 3,
+        "指揮部": 1
+      }
+    },
+    "airraid-quarantine": {
+      "before": 22,
+      "removed": 0,
+      "after": 22,
+      "termCounts": {}
+    }
+  },
+  "removed": 35,
+  "removedPublished": 32,
+  "removedQuarantine": 3
+}

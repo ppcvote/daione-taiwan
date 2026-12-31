@@ -1,0 +1,51 @@
+{
+  "model": "online-realistic",
+  "seed": 20261248,
+  "assumptions": {
+    "oldModel": "舊模型維持不變：沒有下載離線資料時，地圖題一律無法回答。這是離線限定假設，不是這次新模型。",
+    "onlineFirst": "新模型假設：提問當下若手機連得上網，地圖資料可以即時取得，不必先下載縣市包。",
+    "comms": "通訊中斷情境視為電信中斷，連線比例 0。",
+    "airraid": "空襲情境不假設全面斷訊，但網路壅塞，基準連線比例 0.35。",
+    "other": "地震 0.62、停電 0.70、颱風 0.78、核子事故 0.72、離島 0.64、物資 0.84、假訊息 0.88。",
+    "adjustments": "65 歲以上減 8 個百分點，低階手機減 6 個百分點，鄉村減 5 個百分點。通訊中斷以外，最低 0.05、最高 0.95。",
+    "pack": "有縣市包時，離線仍可用已下載的全國點位作答。沒有縣市包且離線時，地圖題無法回答。文字題兩種情況都沿用舊評分。",
+    "notMeasured": "這些連線比例是寫明的假設，不是電信業者或使用者的實測。"
+  },
+  "scenarioOnlineBase": {
+    "comms": 0.0,
+    "airraid": 0.35,
+    "quake": 0.62,
+    "outage": 0.7,
+    "typhoon": 0.78,
+    "nuclear": 0.72,
+    "island": 0.64,
+    "supply": 0.84,
+    "rumor": 0.88
+  },
+  "personaScenarios": 1735,
+  "onlinePersonaScenarios": 928,
+  "withCountyPack": {
+    "questions": 5043,
+    "full": 3998,
+    "partial": 1045,
+    "none": 0,
+    "fullShare": 0.7928,
+    "partialShare": 0.2072,
+    "noneShare": 0.0,
+    "mapNone": 0,
+    "onlineQuestions": 2650,
+    "offlineQuestions": 2393
+  },
+  "withoutCountyPack": {
+    "questions": 5043,
+    "full": 3248,
+    "partial": 818,
+    "none": 977,
+    "fullShare": 0.6441,
+    "partialShare": 0.1622,
+    "noneShare": 0.1937,
+    "mapNone": 977,
+    "onlineQuestions": 2650,
+    "offlineQuestions": 2393
+  }
+}

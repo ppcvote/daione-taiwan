@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "note": "建置時隱藏名稱或地址含明確軍事用語的避難點，含隔離檔。把 enabled 改成 false 後重跑 pipeline/filter_military_shelters.py，會從 pipeline/work/military-shelter-backup 還原。行政區名與童軍用語先排除，避免誤刪。單獨的「基地」多半是民宅或活動中心，不列入。完整重建時由 pipeline/build.py 以 --refresh-backup 重寫備份。",
+  "layers": ["shelters", "nuclear-shelter", "airraid"],
+  "terms": ["營區", "軍營", "指揮部", "軍事基地", "空軍基地", "海軍基地", "陸軍基地"],
+  "ignorePhrases": ["左營區", "新營區", "柳營區", "下營區", "童軍營區", "童軍營"],
+  "bareBaseIsNotMilitary": "基地",
+  "fields": ["n", "a", "name", "address"]
+}

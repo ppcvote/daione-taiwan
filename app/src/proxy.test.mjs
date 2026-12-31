@@ -18,4 +18,6 @@ test("security headers keep the app on its own origin", () => {
   assert.match(SECURITY_HEADERS["Content-Security-Policy"], /connect-src 'self'/);
   assert.equal(SECURITY_HEADERS["X-Content-Type-Options"], "nosniff");
   assert.match(SECURITY_HEADERS["Permissions-Policy"], /geolocation=\(self\)/);
+  assert.equal(SECURITY_HEADERS["Strict-Transport-Security"], "max-age=31536000");
+  assert.equal(SECURITY_HEADERS["Referrer-Policy"], "no-referrer");
 });

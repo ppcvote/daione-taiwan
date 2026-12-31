@@ -1596,7 +1596,8 @@ def main() -> int:
             "官方手冊授權待查證：提供原 PDF，搜尋用文字為逐字抽出並標頁碼。",
             "基隆、宜蘭、南投、屏東、臺東防空資料使用已提交的官方快照；南投檔來自南投縣政府警察局公開頁，因 data.gov.tw 下載遭 403。雲林縣與嘉義縣仍未取得。",
             "核安集結點與收容處所座標取自核安會開放資料。緊急應變計畫區村里範圍是依官方公告村里名單套疊村里界產生，並標示公告日期與檢討日期。",
-            "急救責任醫院以衛福部 115/4/29 分區名單為準。座標只在醫院地址能與官方縣市門牌位置資料精確比對，且點位落在該醫院所在縣市與鄉鎮市區時才標上地圖；比對不唯一的點會隔離。名稱只對到相近機構時不採用該地址。沒有座標的醫院仍可搜尋。",
+            "急救責任醫院以衛福部 115/4/29 分區名單為準。座標優先用官方縣市門牌位置資料精確比對，且點位落在該醫院所在縣市與鄉鎮市區；比對不唯一的點會隔離。門牌對不到時，可用疾病管制署資料集 161301 的醫事機構代碼，或唯一的官方院區名稱。名稱只對到相近機構時不採用該地址，也不沿用總院座標。沒有座標的醫院仍可搜尋。",
+            "避難收容、核安收容與防空避難點，若官方名稱或地址含營區、軍營、指揮部、軍事基地、空軍基地、海軍基地、陸軍基地，建置時隱藏。行政區名與童軍用語先排除。規則在 pipeline/military-shelter-filter.json，可關閉後還原。",
             "活動斷層地質敏感區是選用下載圖層，顯示的是公告範圍，不是斷層線。",
         ],
     }
@@ -1617,12 +1618,16 @@ def main() -> int:
     build_places()
     log("== official supply, water, and gas ==")
     build_supply()
+    from filter_military_shelters import apply_filter
+
+    log("== hide military shelter names ==")
+    apply_filter(refresh_backup=True)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     log(f"manifest {manifest_path}")
     log(f"total data bytes {manifest['totalDataBytes']}")
     log(json.dumps({
-        "shelters": layers["shelters"]["count"],
-        "airraid": layers["airraid"]["count"],
+        "shelters": manifest.get("layers", {}).get("shelters", {}).get("count", layers["shelters"]["count"]),
+        "airraid": manifest.get("layers", {}).get("airraid", {}).get("count", layers["airraid"]["count"]),
         "aed": layers["aed"]["count"],
         "fire": layers["fire"]["count"],
         "police": layers["police"]["count"],
