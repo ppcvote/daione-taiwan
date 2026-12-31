@@ -448,6 +448,12 @@ header.appbar .row { align-items: center; flex-wrap: wrap; }
 .progress { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent); }
 :root[data-large] { font-size: 150%; }
+.family-plan button, .family-plan .primary { min-height: 3.5rem; }
+.family-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.family-nav .primary { grid-column: 1 / -1; }
+.family-plan h2:focus { outline: 3px solid var(--focus); outline-offset: 2px; }
+:root[data-text="200"] .family-nav { grid-template-columns: 1fr; }
+:root[data-text="200"] .family-nav .primary { grid-column: auto; }
 :root[data-text="200"] { font-size: 200%; }
 :root[data-text="200"] body:has(main.map-main) {
   height: auto;

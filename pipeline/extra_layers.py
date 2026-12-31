@@ -768,6 +768,8 @@ def door_columns(header: list[str]) -> dict[str, int]:
             found["towncode"] = i
         elif any(token in key for token in ("鄉鎮市區", "town", "區名")) and "代碼" not in key and "code" not in key:
             found.setdefault("town", i)
+        elif key in ("村里", "village") or key.endswith("村里"):
+            found["village"] = i
         elif any(token in key for token in ("街路", "街_路", "street", "road", "路名", "路段")):
             found["road"] = i
         elif key in ("地址", "address", "doorplate"):
@@ -780,9 +782,9 @@ def door_columns(header: list[str]) -> dict[str, int]:
             found["alley"] = i
         elif key in ("號", "number", "housenumber") or (key.endswith("號") and "樓" not in key):
             found["number"] = i
-        elif any(token in key for token in ("橫座標", "x_3826", "twd97x", "coord_x", "x坐標", "xcoordinate")) or key == "x":
+        elif any(token in key for token in ("橫座標", "橫坐標", "x_3826", "twd97x", "coord_x", "x坐標", "x坐标", "xcoordinate")) or key == "x":
             found["x"] = i
-        elif any(token in key for token in ("縱座標", "y_3826", "twd97y", "coord_y", "y坐標", "ycoordinate")) or key == "y":
+        elif any(token in key for token in ("縱座標", "縱坐標", "y_3826", "twd97y", "coord_y", "y坐標", "y坐标", "ycoordinate")) or key == "y":
             found["y"] = i
         elif any(token in key for token in ("經度", "lon", "lng", "wgs84x")):
             found["lon"] = i

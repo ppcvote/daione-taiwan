@@ -31,6 +31,7 @@ export function ShareScreen({ ready, county, shareStatus, onSharePack, onShareFa
       <button class="back-link" onClick={onBack}>回更多</button>
       <h2>分享給旁邊的人</h2>
       <p>沒有網路時，把縣市包用手機的分享選單傳過去。iPhone 可用 AirDrop，Android 可用附近分享或藍牙。對方匯入時會核對 SHA-256，不符就不寫入。</p>
+      <p class="muted">家庭應變計畫只在你勾選同意時才會放進縣市包。沒有勾選就不會帶出去。</p>
       <button class="primary" onClick={onSharePack} disabled={!ready}>
         {ready ? `分享${county || ""}離線包` : "請先查一次附近，或下載縣市離線包"}
       </button>

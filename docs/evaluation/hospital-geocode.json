@@ -1,0 +1,423 @@
+{
+  "beforeWithPoint": 80,
+  "afterWithPoint": 152,
+  "records": 210,
+  "quality": {
+    "doorplate_exact": 105,
+    "no_official_coordinate": 50,
+    "approximate_osm": 30,
+    "doorplate_primary": 17,
+    "name_match_low_confidence": 8
+  },
+  "doorplateExact": 105,
+  "doorplatePrimary": 17,
+  "approximateOsm": 30,
+  "unmapped": [
+    {
+      "name": "醫療財團法人臺灣區煤礦業基金會臺灣礦工醫院",
+      "county": "基隆市",
+      "address": "基隆市暖暖區源遠路２９號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "醫療財團法人羅許基金會羅東博愛醫院",
+      "county": "宜蘭縣",
+      "address": "宜蘭縣羅東鎮南昌街81、83號站前南路61、63號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "天主教靈醫會醫療財團法人羅東聖母醫院",
+      "county": "宜蘭縣",
+      "address": "宜蘭縣羅東鎮中正南路160號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "天主教靈醫會醫療財團法人礁溪杏和醫院",
+      "county": "宜蘭縣",
+      "address": "宜蘭縣礁溪鄉礁溪路四段129號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "新北市立聯合醫院三重院區",
+      "county": "新北市",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "天主教耕莘醫療財團法人耕莘醫院安康院區",
+      "county": "新北市",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "新竹市立馬偕兒童醫院委託台灣基督長老教會馬偕醫療財團法人興建經營",
+      "county": "新竹市",
+      "address": "新竹市東區建功里建功二路28號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "國軍桃園總醫院新竹分院附設民眾診療服務處",
+      "county": "新竹市",
+      "address": "新竹市北區武陵路3號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "東元醫療社團法人東元綜合醫院",
+      "county": "新竹縣",
+      "address": "新竹縣竹北市縣政二路69號(竹北市光明九路9-1號牙科.精神科門診部)",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國立臺灣大學醫學院附設醫院新竹臺大分院生醫醫院竹北院區",
+      "county": "新竹縣",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "天主教仁慈醫療財團法人仁慈醫院",
+      "county": "新竹縣",
+      "address": "新竹縣湖口鄉忠孝路２９號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國立臺灣大學醫學院附設醫院新竹臺大分院生醫醫院竹東院區",
+      "county": "新竹縣",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "大千綜合醫院",
+      "county": "苗栗縣",
+      "address": "苗栗縣苗栗市大同路133號1至6樓(81栗建管苗字第405號)、大同路133號1至4樓(77栗建管苗字第00414號)信義路23號地下層（一）及1至7樓(85栗建管苗字第287號)恭敬路36號地下第3層及1至9樓 (97栗商建苗使字第00112號)、信義街36號1至8樓（101）栗商建苗使字第00127號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "衛生福利部苗栗醫院",
+      "county": "苗栗縣",
+      "address": "苗栗縣苗栗市為公路747號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "李綜合醫療社團法人苑裡李綜合醫院",
+      "county": "苗栗縣",
+      "address": "苗栗縣苑裡鎮和平路168號、苗栗縣苑裡鎮中華路137號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "大順醫院",
+      "county": "苗栗縣",
+      "address": "苗栗縣大湖鄉明湖村13鄰中山路71號",
+      "quality": "no_official_coordinate",
+      "note": "OpenStreetMap 結果沒有對上官方地址的路名與門牌號，未採用。保留地址供搜尋。"
+    },
+    {
+      "name": "光田醫療社團法人光田綜合醫院大甲院區",
+      "county": "臺中市",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "光田醫療社團法人光田綜合醫院向上院區",
+      "county": "臺中市",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "中國醫藥大學附設醫院",
+      "county": "臺中市",
+      "address": "臺中市北區育德路二號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "清泉醫院",
+      "county": "臺中市",
+      "address": "臺中市大雅區三和里雅潭路四段80號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "東勢區農會附設農民醫院",
+      "county": "臺中市",
+      "address": "臺中市東勢區豐勢路２９７號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "國軍臺中總醫院中清分院附設民眾診療服務處",
+      "county": "臺中市",
+      "address": "臺中市北區忠明路500號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "臺中市立老人復健綜合醫院（委託財團法人中國醫藥大學興建經營）",
+      "county": "臺中市",
+      "address": "臺中市北屯區太原路三段１１４１號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "員榮醫療社團法人員榮醫院員生院區",
+      "county": "彰化縣",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "仁和醫院",
+      "county": "彰化縣",
+      "address": "彰化縣田中鎮中州路一段１５７號",
+      "quality": "no_official_coordinate",
+      "note": "地址未能與官方門牌位置資料比對，保留地址供搜尋。"
+    },
+    {
+      "name": "天主教若瑟醫療財團法人若瑟醫院",
+      "county": "雲林縣",
+      "address": "雲林縣虎尾鎮新生路74號(民權路2號)",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "中國醫藥大學北港附設醫院",
+      "county": "雲林縣",
+      "address": "雲林縣北港鎮新德路１２３號",
+      "quality": "no_official_coordinate",
+      "note": "OpenStreetMap 結果沒有對上官方地址的路名與門牌號，未採用。保留地址供搜尋。"
+    },
+    {
+      "name": "彰化基督教醫療財團法人雲林基督教醫院",
+      "county": "雲林縣",
+      "address": "雲林縣西螺鎮新豐里市場南路371、375號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國立成功大學醫學院附設醫院斗六分院",
+      "county": "雲林縣",
+      "address": "雲林縣斗六市莊敬路345號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "長庚醫療財團法人雲林長庚紀念醫院",
+      "county": "雲林縣",
+      "address": "雲林縣麥寮鄉中興村工業路1500號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國立臺灣大學醫學院附設醫院雲林分院虎尾院區",
+      "county": "雲林縣",
+      "address": "",
+      "quality": "name_match_low_confidence",
+      "note": "醫院名稱只對到相近的官方機構名稱，未採用該地址或座標。"
+    },
+    {
+      "name": "長庚醫療財團法人嘉義長庚紀念醫院",
+      "county": "嘉義縣",
+      "address": "嘉義縣朴子市仁和里長庚一路六號、嘉朴路西段八號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "衛生福利部朴子醫院",
+      "county": "嘉義縣",
+      "address": "嘉義縣朴子市永和里5鄰應菜埔４２－５０號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "臺中榮民總醫院灣橋分院",
+      "county": "嘉義縣",
+      "address": "嘉義縣竹崎鄉灣橋村石麻園38號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "義大醫療財團法人義大醫院",
+      "county": "高雄市",
+      "address": "高雄市燕巢區角宿里義大路1號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國軍左營總醫院附設民眾診療服務處",
+      "county": "高雄市",
+      "address": "高雄市左營區軍校路５５３號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌這次無法下載，OpenStreetMap 查詢失敗：HTTP Error 629: Unknown Error。保留地址供搜尋。"
+    },
+    {
+      "name": "高雄市立小港醫院委託財團法人私立高雄醫學大學經營",
+      "county": "高雄市",
+      "address": "高雄市小港區山明里山明路482號B1-10樓、宏光街289號B3-10樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "阮綜合醫療社團法人阮綜合醫院",
+      "county": "高雄市",
+      "address": "高雄市苓雅區成功一路156號1-3樓及162號B1-10樓.四維四路136號B4-12樓.166號B2-13樓.永昌街49號1-6樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國軍高雄總醫院附設民眾診療服務處",
+      "county": "高雄市",
+      "address": "高雄市苓雅區建軍路５號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "杏和醫院",
+      "county": "高雄市",
+      "address": "高雄市鳳山區五甲二路385號、387號、389號、391號B1-9樓、470號1樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "建佑醫院",
+      "county": "高雄市",
+      "address": "高雄市林園區東林西路358號1樓-4樓、360號地下1樓-5樓、362號地下1樓-7樓、364巷10號地下1樓-6樓、364巷10之1號1樓-3樓、364巷10之2號1樓-4樓、399號1樓-4樓及407巷7號1樓-3樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "天主教聖功醫療財團法人聖功醫院",
+      "county": "高雄市",
+      "address": "高雄市苓雅區建國一路352號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "高雄市立岡山醫院（委託秀傳醫療社團法人經營）",
+      "county": "高雄市",
+      "address": "高雄市岡山區壽天路12號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "財團法人私立高雄醫學大學附設高醫岡山醫院",
+      "county": "高雄市",
+      "address": "高雄市岡山區捷安路8號地下3樓至2樓、6樓及10樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "高雄市立鳳山醫院（委託長庚醫療財團法人經營）",
+      "county": "高雄市",
+      "address": "高雄市鳳山區經武路42號、42-1號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國軍左營總醫院岡山分院附設民眾診療服務處",
+      "county": "高雄市",
+      "address": "高雄市岡山區大義二路１號",
+      "quality": "no_official_coordinate",
+      "note": "OpenStreetMap 結果沒有對上官方地址的路名與門牌號，未採用。保留地址供搜尋。"
+    },
+    {
+      "name": "高雄市立旗津醫院委託財團法人私立高雄醫學大學經營",
+      "county": "高雄市",
+      "address": "高雄市旗津區旗港路33號B1-4樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "義大醫療財團法人義大大昌醫院",
+      "county": "高雄市",
+      "address": "高雄市三民區大昌一路305號地下3樓至地上10樓、307號地上1樓、309號地下1樓至地上3樓、309號地上6樓至地上10樓及311號地下1樓至地上1樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "寶建醫療社團法人寶建醫院",
+      "county": "屏東縣",
+      "address": "屏東縣屏東市中山路119、123號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "枋寮醫療社團法人枋寮醫院",
+      "county": "屏東縣",
+      "address": "屏東縣枋寮鄉安樂村中山路139號(代表號)及枋寮鄉安樂村隆山路59號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "安泰醫療社團法人潮州安泰醫院",
+      "county": "屏東縣",
+      "address": "屏東縣潮州鎮三星里四維路162及193號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌這次無法下載，OpenStreetMap 查詢失敗：HTTP Error 629: Unknown Error。保留地址供搜尋。"
+    },
+    {
+      "name": "衛生福利部恆春旅遊醫院",
+      "county": "屏東縣",
+      "address": "屏東縣恆春鎮山腳里恆南路１８８、１８８－１號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌這次無法下載，OpenStreetMap 查詢失敗：HTTP Error 629: Unknown Error。保留地址供搜尋。"
+    },
+    {
+      "name": "南門醫療社團法人南門醫院",
+      "county": "屏東縣",
+      "address": "屏東縣恆春鎮南門路10號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "恆基醫療財團法人恆春基督教醫院",
+      "county": "屏東縣",
+      "address": "屏東縣恆春鎮山腳里恆西路21及21-1號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "大新醫院",
+      "county": "屏東縣",
+      "address": "屏東縣高樹鄉長榮村興中路208號1樓至3樓與興中路210號1樓",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "國軍高雄總醫院屏東分院附設民眾診療服務處",
+      "county": "屏東縣",
+      "address": "屏東縣屏東市大湖路５８巷２２號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "台灣基督長老教會馬偕醫療財團法人台東馬偕紀念醫院",
+      "county": "臺東縣",
+      "address": "臺東縣臺東市長沙街３０３巷１號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    },
+    {
+      "name": "佛教慈濟醫療財團法人關山慈濟醫院",
+      "county": "臺東縣",
+      "address": "臺東縣關山鎮和平路１２５之５號",
+      "quality": "no_official_coordinate",
+      "note": "官方門牌資料這次無法取得，OpenStreetMap 也沒有落在該縣市的結果。保留地址供搜尋。"
+    }
+  ]
+}

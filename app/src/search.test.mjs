@@ -109,3 +109,10 @@ test("配售站 search stays on the official supply layer", () => {
   assert.ok(hits.length > 0);
   assert.equal(hits[0].layer, "supply");
 });
+
+test("spoken terms 沒水 and 病院 still reach official water and hospital text", () => {
+  const water = top("沒水", 8);
+  assert.ok(water.some((hit) => /停水|供水|取水/.test(`${hit.title} ${hit.source || ""}`)));
+  const hospital = top("病院", 8);
+  assert.ok(hospital.some((hit) => hit.layer === "hospitals" || /醫院/.test(hit.title)));
+});

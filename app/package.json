@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
-    "test": "node --test src/search.test.mjs src/share.test.mjs src/printsheet.test.mjs src/pack.test.mjs src/download.test.mjs src/walk.test.mjs src/quality.test.mjs src/online.test.mjs src/mesh.test.mjs src/version.test.mjs",
+    "test": "node --test src/search.test.mjs src/share.test.mjs src/printsheet.test.mjs src/pack.test.mjs src/download.test.mjs src/walk.test.mjs src/quality.test.mjs src/online.test.mjs src/mesh.test.mjs src/version.test.mjs src/family-plan.test.mjs",
     "lint:terms": "node ../pipeline/lint_terms.mjs",
     "scan:guides": "node ../pipeline/scan_guides.mjs",
     "export:docs": "node ../pipeline/export_docs.mjs"

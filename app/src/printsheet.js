@@ -44,11 +44,12 @@ export function sheetHtml({ here, groups, family, generatedAt, version }) {
   const alerts = alertLines().map((item) => `<li><strong>${escapeHtml(item.heading)}</strong>：${escapeHtml(item.quote)} <span>（${escapeHtml(item.source)}）</span></li>`).join("");
   const familyRows = [
     ["家人", family?.members],
+    ["特別需要", [family?.needs, family?.meds, family?.mobility, family?.infants, family?.pets].filter(Boolean).join("；")],
     ["會合地點一", family?.meet1],
     ["會合地點二", family?.meet2],
     ["會合地點三", family?.meet3],
-    ["緊急聯絡", family?.contacts],
-    ["用藥與血型", family?.meds],
+    ["外縣市聯絡人", family?.outOfArea || family?.contacts],
+    ["電話", family?.phones || family?.contacts],
     ["備註", family?.notes],
   ].map(([label, value]) => `<tr><th>${label}</th><td>${escapeHtml(value || "未填")}</td></tr>`).join("");
   return `<!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><title>防災一頁紙</title>

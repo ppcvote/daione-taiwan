@@ -16,10 +16,12 @@ export const QUICK_CARDS = [
     scenario: "停電",
     links: [
       { label: "查看避難收容處所", action: "near", layer: "shelters" },
+      { label: "查看供水站", action: "near", layer: "water" },
       { label: "看收音機怎麼聽", action: "guide", layer: "card-radio" },
     ],
     steps: [
       { text: "使用手電筒，避免點燃蠟燭。", ...DEFENSE, page: "31" },
+      { text: "民眾有儲水時宜使用濾水器、逆滲透或蒸餾並煮沸後飲用，確認停水後，立即關閉抽水機電源。戰時啟動分區供水措施，當地自來水事業單位會以宣傳車及廣播方式宣導供水站位置及供水時間，民眾亦可洽鄰近村 ( 里 ) 辦公室得知相關訊息以配合取水。", ...DEFENSE, page: "30" },
       { text: "拔除插座上電器插頭，避免復電時造成電器損壞。", ...DEFENSE, page: "31" },
       { text: "保持冰箱關閉，減少開啟次數。", ...DEFENSE, page: "31" },
       { text: "離家避難前，關閉電源總開關。", ...DEFENSE, page: "31" },
@@ -80,12 +82,16 @@ export const QUICK_CARDS = [
     id: "card-quake",
     title: "地震",
     scenario: "地震",
-    links: [{ label: "查看避難收容處所", action: "near", layer: "shelters" }],
+    links: [
+      { label: "查看避難收容處所", action: "near", layer: "shelters" },
+      { label: "查看急救責任醫院", action: "near", layer: "hospitals" },
+    ],
     steps: [
       { text: "室內：趴下：躲在桌下或牆角。掩護：保護頭部、頸部避免受傷。穩住：抓住桌腳。", ...CRISIS, page: "19" },
       { text: "室外：遠離建築玻璃招牌掉落區。遠離電線桿、高架橋下危險區域。停止搖晃後再行動，保持警覺。", ...CRISIS, page: "19" },
       { text: "執行抗震保命3步驟：趴下、掩護(固定)、穩住。", source: "內政部消防署", page: "行政公告 113-05-06", url: "https://www.nfa.gov.tw/pro/index.php?article_id=16521&code=list&flag=detail&ids=113" },
       { text: "若災情嚴重，帶著緊急避難包，依照救災人員指示疏散前往避難處所。", source: "臺灣全民安全指引", page: "災害應對", url: "https://prepare.mnd.gov.tw/emergency-responses" },
+      { text: "以家 ( 公 ) 用、行動電話撥打求救專線，於周邊安全地點等待救援。送往就近醫療院所或急救站救治。", ...DEFENSE, page: "36" },
     ],
   },
   {
@@ -108,7 +114,10 @@ export const QUICK_CARDS = [
     id: "card-supply",
     title: "封鎖與物資短缺",
     scenario: "封鎖物資短缺",
-    links: [{ label: "打開避難包清單", action: "kit", layer: "" }],
+    links: [
+      { label: "打開避難包清單", action: "kit", layer: "" },
+      { label: "查看配售站", action: "near", layer: "supply" },
+    ],
     steps: [
       { text: "敵軍封鎖臺海空中、海上交通航線，影響經濟原物料進出口及民生物資正常供應。", ...DEFENSE, page: "24" },
       { text: "若暫時於家中避難，可能遭遇停水停電、糧食短缺情形，可比照緊急避難包內容做好下列準備：3 日份以上的食物及飲水。", ...DEFENSE, page: "9" },

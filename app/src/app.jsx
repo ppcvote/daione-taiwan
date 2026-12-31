@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import maplibregl from "maplibre-gl";
+import { FamilyPlan } from "./family-plan.jsx";
+import { emptyFamily, familyHasContent, familySummary } from "./family-plan.js";
 import { GUIDES } from "./guides.js";
 import { ALERT_CARDS, QUICK_CARDS } from "./cards.js";
 import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
@@ -276,11 +277,13 @@ export function App() {
   const placeLock = useRef(false);
   const [error, setError] = useState("");
   const [mapError, setMapError] = useState("");
+  const [mapBooting, setMapBooting] = useState(false);
   const [installEvent, setInstallEvent] = useState(null);
   const [persistState, setPersistState] = useState("尚未請求");
   const [online, setOnline] = useState(navigator.onLine);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
+  const [resultLimit, setResultLimit] = useState(12);
   const [typeFilter, setTypeFilter] = useState("");
   const [queryNote, setQueryNote] = useState("");
   const [shareStatus, setShareStatus] = useState("");
@@ -307,15 +310,7 @@ export function App() {
   const [handbookRoot, setHandbookRoot] = useState("/handbooks/");
   const [nearType, setNearType] = useState("shelters");
   const [kit, setKit] = useState(defaultKit());
-  const [family, setFamily] = useState({
-    members: "",
-    meet1: "",
-    meet2: "",
-    meet3: "",
-    contacts: "",
-    meds: "",
-    notes: "",
-  });
+  const [family, setFamily] = useState(emptyFamily());
   const indexRef = useRef(null);
   const workerRef = useRef(null);
   const searchToken = useRef(0);
@@ -324,6 +319,7 @@ export function App() {
   const [indexReady, setIndexReady] = useState(false);
   const mapNode = useRef(null);
   const mapRef = useRef(null);
+  const mapLibreRef = useRef(null);
   const [mapNeed, setMapNeed] = useState("shelter");
   const [sheetOpen, setSheetOpen] = useState(true);
   const nearPins = useRef([]);
@@ -499,7 +495,7 @@ export function App() {
       const savedChecks = await idbGet("checks");
       setKit(migrateKit(savedKit, savedChecks));
       const savedFamily = await idbGet("family");
-      if (savedFamily) setFamily(savedFamily);
+      if (savedFamily) setFamily({ ...emptyFamily(), ...savedFamily });
       const cache = await caches.open("offline-prep-data");
       const restored = {};
       for (const clip of ALERT_CARDS.flatMap((card) => card.audio || [])) {
@@ -892,11 +888,20 @@ export function App() {
     return geo;
   }
 
+  async function loadMapLibreModule() {
+    if (mapLibreRef.current) return mapLibreRef.current;
+    await import("maplibre-gl/dist/maplibre-gl.css");
+    const mod = await import("maplibre-gl");
+    mapLibreRef.current = mod.default;
+    return mapLibreRef.current;
+  }
+
   useEffect(() => {
     const canBootMap = true;
     if (tab !== "map") {
       mapRef.current?.remove();
       mapRef.current = null;
+      setMapBooting(false);
       return;
     }
     if (mapRef.current) {
@@ -905,7 +910,13 @@ export function App() {
       return;
     }
     if (!canBootMap || !mapNode.current) return;
+    let cancelled = false;
     let map;
+    setMapBooting(true);
+    (async () => {
+    try {
+    const maplibregl = await loadMapLibreModule();
+    if (cancelled || !mapNode.current || mapRef.current) return;
     try {
       map = new maplibregl.Map({
         container: mapNode.current,
@@ -924,8 +935,10 @@ export function App() {
       });
     } catch (err) {
       setMapError("此地圖需要 WebGL。請改用清單與附近搜尋。");
+      setMapBooting(false);
       return;
     }
+    mapLibreRef.current = maplibregl;
     performance.mark("offline-prep-map-created");
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const paintLayers = () => {
@@ -1038,6 +1051,13 @@ export function App() {
       paintLayers();
     });
     mapRef.current = map;
+    setMapBooting(false);
+    } catch (err) {
+      if (!cancelled) setMapError("地圖程式這次沒有載入。請改用清單與附近搜尋。");
+      setMapBooting(false);
+    }
+    })();
+    return () => { cancelled = true; setMapBooting(false); };
   }, [tab, ready]);
 
   useEffect(() => () => {
@@ -1133,6 +1153,8 @@ export function App() {
     const el = document.createElement("div");
     el.className = "here-marker";
     el.setAttribute("aria-label", "目前位置");
+    const maplibregl = mapLibreRef.current;
+    if (!maplibregl) return;
     markerRef.current = new maplibregl.Marker({ element: el }).setLngLat([point.lon, point.lat]).addTo(map);
   }
 
@@ -1374,6 +1396,8 @@ export function App() {
         setSelected(item);
         location.hash = "#/place/" + item.id;
       });
+      const maplibregl = mapLibreRef.current;
+      if (!maplibregl) return;
       nearPins.current.push(new maplibregl.Marker({ element: el }).setLngLat([item.lon, item.lat]).addTo(map));
     });
   }, [needPlaces, here, tab, ready, data]);
@@ -1381,6 +1405,8 @@ export function App() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !here || tab !== "map" || !needPlaces.length) return;
+    const maplibregl = mapLibreRef.current;
+    if (!maplibregl) return;
     const bounds = new maplibregl.LngLatBounds([here.lon, here.lat], [here.lon, here.lat]);
     needPlaces.slice(0, 3).forEach((item) => bounds.extend([item.lon, item.lat]));
     try {
@@ -1450,6 +1476,7 @@ export function App() {
       guideCards: QUICK_CARDS.map((card) => ({ id: card.id, title: card.title, note: card.note || "", steps: card.steps })),
       alertCards: ALERT_CARDS.map((card) => ({ id: card.id, title: card.title, note: card.note || "", sections: card.sections })),
       basemap,
+      family: family?.shareOptIn ? familySummary(family) : null,
     });
     const pack = await wrapPack("county", payload, { county });
     const result = await shareJson(`offline-prep-${county}.json`, pack);
@@ -1468,7 +1495,8 @@ export function App() {
       }
     }
     const baseNote = basemap ? "已附上本縣市底圖雜湊，並另存底圖檔；另一支手機匯入時會核對雜湊。" : "這次沒有附底圖。若要側載底圖，請先在地圖下載該縣市底圖再匯出。";
-    setShareStatus(result === "cancelled" ? "已取消分享。" : `已匯出 ${county} 縣市包，共 ${count} 筆，含手冊摘錄、指引卡與 SHA-256。${baseNote}`);
+    const familyNote = payload.family ? "已依你的選擇放入家庭應變計畫。" : "這次沒有放入家庭應變計畫。";
+    setShareStatus(result === "cancelled" ? "已取消分享。" : `已匯出 ${county} 縣市包，共 ${count} 筆，含手冊摘錄、指引卡與 SHA-256。${baseNote}${familyNote}`);
   }
 
   async function importBasemapFile(file) {
@@ -1517,16 +1545,23 @@ export function App() {
       }
       if (pack.kind !== "county" || !pack.payload?.county) throw new Error("無法辨識的分享檔種類。未匯入。");
       const bundle = packToBundle(pack.payload);
+      let familyNote = "";
+      if (pack.payload.family && !familyHasContent(family)) {
+        await saveFamily({ ...emptyFamily(), ...pack.payload.family, shareOptIn: false });
+        familyNote = "縣市包裡的家庭應變計畫已寫入這支手機。";
+      } else if (pack.payload.family) {
+        familyNote = "這支手機已有家庭應變計畫，沒有覆蓋。";
+      }
       if (!ready) {
         await saveSplitBundle(bundle);
         const split = splitBundle(bundle);
         await hydrateBundle(split.map, split.rest);
         localStorage.setItem("offline-prep-has-data", "1");
-        setShareStatus(`已匯入 ${pack.payload.county} 縣市包，雜湊相符。這是側載資料，範圍限於該縣市。`);
+        setShareStatus(`已匯入 ${pack.payload.county} 縣市包，雜湊相符。這是側載資料，範圍限於該縣市。${familyNote}`);
         return;
       }
       await idbSet("county-pack", pack);
-      setShareStatus(`已核對 ${pack.payload.county} 縣市包雜湊。本機已有資料，未覆蓋現有資料包。`);
+      setShareStatus(`已核對 ${pack.payload.county} 縣市包雜湊。本機已有資料，未覆蓋現有資料包。${familyNote}`);
     } catch (err) {
       setShareStatus(err.message || String(err));
     }
@@ -1578,6 +1613,7 @@ export function App() {
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
         {mapError && tab === "map" ? <p class="card" role="alert">{mapError}</p> : null}
+        {mapBooting && tab === "map" ? <p class="card" role="status">正在打開地圖。</p> : null}
         {progress ? (
           <p class="card" role="status">正在下載{progress.tier === "core" ? t("download.core") : t("download.first")}：{progress.label}（{progress.done}/{progress.total}）</p>
         ) : null}
@@ -1875,7 +1911,7 @@ export function App() {
               搜尋地點或指引
               <input
                 value={query}
-                onInput={(e) => setQuery(e.target.value)}
+                onInput={(e) => { setQuery(e.target.value); setResultLimit(12); }}
                 placeholder="例如：台大醫院、防空洞、附近避難所、臺北"
                 enterkeyhint="search"
               />
@@ -1916,7 +1952,7 @@ export function App() {
                   <p>輸入地名、超商附近的設施，或巷弄裡的避難處。</p>
                 </div>
               ) : null}
-              {results.map((hit) => (
+              {results.slice(0, resultLimit).map((hit) => (
                 <button
                   class="result card"
                   key={hit.id}
@@ -1941,6 +1977,9 @@ export function App() {
                   <span class="muted">{hit.kind === "place" ? `${hit.county || ""} · ${layerLabel(hit.layer)}` : hit.source}</span>
                 </button>
               ))}
+              {results.length > resultLimit ? (
+                <button type="button" onClick={() => setResultLimit((n) => n + 12)}>再顯示一些結果</button>
+              ) : null}
             </div>
             {handbookHit ? (
               <article class="card">
@@ -2029,6 +2068,17 @@ export function App() {
           MeshScreen ? <MeshScreen onBack={() => { location.hash = "#/more"; }} /> : <p class="card" role="status">正在打開實驗功能。</p>
         ) : null}
 
+        {tab === "family" ? (
+          <FamilyPlan
+            family={family}
+            onSave={saveFamily}
+            here={here}
+            data={data}
+            onBack={() => { location.hash = "#/more"; }}
+            onPickMap={() => { location.hash = "#/map"; }}
+          />
+        ) : null}
+
         {tab === "more" ? (
           <More
             manifest={manifest}
@@ -2071,7 +2121,7 @@ export function App() {
       </main>
       <nav class="tabs" aria-label="主要功能">
         {TABS.map(([id, label, icon]) => (
-          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
+          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready" || tab === "family")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
             <Icon name={icon} size={20} />
             {label}
           </button>
@@ -2149,6 +2199,15 @@ function PlaceCard({ place, onCopy, onOpen }) {
   );
 }
 
+function coordNote(place) {
+  const quality = place?.coordQuality || "";
+  if (quality === "fixed_swapped") return "座標已依臺灣範圍改正。";
+  if (quality === "doorplate_exact") return "座標來自官方門牌位置資料的精確比對。";
+  if (quality === "doorplate_primary") return "座標比對到官方地址所列的第一個門牌。其他門牌沒有另標一點。";
+  if (quality === "approximate_osm") return "這是約略位置，不是官方門牌座標。";
+  return "";
+}
+
 function PlaceMeta({ place }) {
   const src = place.source || {};
   return (
@@ -2157,7 +2216,7 @@ function PlaceMeta({ place }) {
       {place.floor ? `樓層 ${place.floor}。` : ""}
       {place.type !== "hospitals" && place.hazards ? `適用：${place.hazards}。` : ""}
       {place.phone ? `電話 ${place.phone}。` : ""}
-      {place.coordQuality === "fixed_swapped" ? "座標已依臺灣範圍改正。" : ""}
+      {coordNote(place)}
       來源：{src.agency || "資料清單"}
     </p>
   );
@@ -2644,22 +2703,10 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
   return (
     <section class="stack">
       <article class="card stack">
-        <h2>家庭緊急卡</h2>
-        <p class="muted">只存在這支手機，不會上傳。請另外匯出或列印一份紙本。</p>
-        {[
-          ["members", "家人"],
-          ["meet1", "緊急會合地點一"],
-          ["meet2", "緊急會合地點二"],
-          ["meet3", "緊急會合地點三"],
-          ["contacts", "緊急聯絡人與電話"],
-          ["meds", "用藥與血型"],
-          ["notes", "其他備註"],
-        ].map(([key, label]) => (
-          <label class="field" key={key}>
-            {label}
-            <textarea value={family[key]} onInput={(e) => onFamily({ ...family, [key]: e.target.value })} />
-          </label>
-        ))}
+        <h2>家庭應變計畫</h2>
+        <p>只存在這支手機，不會上傳。請另外寫在紙上，因為手機可能沒電。</p>
+        <p class="muted">{family?.members || family?.meet1 ? "已有寫下的內容，可以繼續填。" : "還沒填。可以一步一步寫，也可以跳過。"}</p>
+        <button class="primary" onClick={() => { location.hash = "#/family"; }}>打開家庭應變計畫</button>
         <div class="row no-print">
           <button onClick={onExportFamily}>匯出並分享家庭緊急卡</button>
           <label class="btn">
@@ -2707,7 +2754,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
           匯入縣市包所附底圖
           <input type="file" accept=".pmtiles,application/octet-stream" hidden onChange={(e) => e.target.files?.[0] && onImportBasemap(e.target.files[0])} />
         </label>
-        <p class="muted">縣市包會帶上手冊逐字摘錄、指引卡與警報說明。若匯出前已下載該縣市底圖，包內會記下底圖雜湊，底圖檔需另外傳送。</p>
+        <p class="muted">縣市包會帶上手冊逐字摘錄、指引卡與警報說明。若匯出前已下載該縣市底圖，包內會記下底圖雜湊，底圖檔需另外傳送。家庭應變計畫只有在家庭計畫頁勾選同意時才會放入。</p>
       </article>
 
       <article class="card stack no-print">

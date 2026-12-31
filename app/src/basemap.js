@@ -1,5 +1,14 @@
 import { PMTiles, Protocol } from "pmtiles";
-import maplibregl from "maplibre-gl";
+
+let maplibregl = null;
+
+async function loadMapLibre() {
+  if (!maplibregl) {
+    const mod = await import("maplibre-gl");
+    maplibregl = mod.default;
+  }
+  return maplibregl;
+}
 
 class BufferSource {
   constructor(key, buffer) {
@@ -17,14 +26,15 @@ class BufferSource {
 const protocol = new Protocol();
 let protocolReady = false;
 
-function ensureProtocol() {
+async function ensureProtocol() {
   if (protocolReady) return;
-  maplibregl.addProtocol("pmtiles", protocol.tile);
+  const libre = await loadMapLibre();
+  libre.addProtocol("pmtiles", protocol.tile);
   protocolReady = true;
 }
 
 export async function loadPmtiles(key, buffer) {
-  ensureProtocol();
+  await ensureProtocol();
   const archive = new PMTiles(new BufferSource(key, buffer));
   protocol.add(archive);
   return archive.getHeader();

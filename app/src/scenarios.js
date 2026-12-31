@@ -19,7 +19,7 @@ export const SCENARIOS = [
     icon: "shelter",
     cardId: "card-quake",
     guideId: "card-quake",
-    layers: ["shelters"],
+    layers: ["shelters", "hospitals"],
     need: "shelter",
   },
   {
@@ -29,7 +29,7 @@ export const SCENARIOS = [
     icon: "water",
     cardId: "card-outage",
     guideId: "outage",
-    layers: ["water"],
+    layers: ["water", "shelters"],
     need: "supply",
     radio: true,
   },
@@ -61,7 +61,7 @@ export const SCENARIOS = [
     icon: "supply",
     cardId: "card-supply",
     guideId: "ration",
-    layers: ["supply"],
+    layers: ["supply", "water"],
     need: "supply",
   },
   {

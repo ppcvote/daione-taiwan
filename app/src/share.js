@@ -107,6 +107,7 @@ export function buildCountyPayload(bundle, county, extras = {}) {
     alertCards: extras.alertCards || [],
     supplyGaps: bundle?.manifest?.supplyGaps || [],
     basemap: extras.basemap || null,
+    family: extras.family || null,
   };
 }
 

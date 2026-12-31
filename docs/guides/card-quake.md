@@ -12,3 +12,5 @@
    - 出處：內政部消防署，行政公告 113-05-06 https://www.nfa.gov.tw/pro/index.php?article_id=16521&code=list&flag=detail&ids=113
 4. 若災情嚴重，帶著緊急避難包，依照救災人員指示疏散前往避難處所。
    - 出處：臺灣全民安全指引，災害應對 https://prepare.mnd.gov.tw/emergency-responses
+5. 以家 ( 公 ) 用、行動電話撥打求救專線，於周邊安全地點等待救援。送往就近醫療院所或急救站救治。
+   - 出處：全民國防應變手冊，36 https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418

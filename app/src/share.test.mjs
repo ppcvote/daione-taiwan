@@ -47,4 +47,15 @@ test("county pack carries handbook excerpts and optional basemap hash", async ()
   const pack = await wrapPack("county", payload, { county: "臺北市" });
   const verified = await verifyPack(pack);
   assert.equal(verified.payload.guideCards[0].title, "民生必需品配售");
+  assert.equal(payload.family, null);
+});
+
+test("county pack includes the family plan only when the caller passes it", () => {
+  const payload = buildCountyPayload({
+    manifest: { version: "test", generatedAt: "2026-12-31" },
+    "shelters.json": { records: [] },
+    "boundary-county.geojson": { features: [] },
+    "sources.json": {},
+  }, "臺北市", { family: { members: "王小明", meet1: "學校" } });
+  assert.equal(payload.family.members, "王小明");
 });
