@@ -1,32 +1,46 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { GUIDES } from "./guides.js";
 import { buildIndex, makeDocs, searchIndex } from "./search.js";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "../public/data");
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "../public/data");
+const fixturePath = join(here, "search-fixture.json");
+
+function expand(raw) {
+  raw.records = (raw.records || []).map((rec) => ({
+    id: rec.id,
+    name: rec.n || rec.name,
+    address: rec.a || rec.address,
+    county: rec.c || rec.county,
+    town: rec.t || rec.town || "",
+    lon: rec.x ?? rec.lon,
+    lat: rec.y ?? rec.lat,
+    alias: rec.al || rec.alias || "",
+  }));
+  return raw;
+}
 
 function loadBundle() {
   const files = [
     "shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals",
     "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water",
   ];
-  const bundle = { "handbook-pages.json": JSON.parse(readFileSync(join(root, "handbook-pages.json"), "utf8")) };
+  const source = existsSync(join(root, "handbook-pages.json")) ? root : null;
+  const fixture = source ? null : JSON.parse(readFileSync(fixturePath, "utf8"));
+  const bundle = {
+    "handbook-pages.json": source
+      ? JSON.parse(readFileSync(join(root, "handbook-pages.json"), "utf8"))
+      : fixture["handbook-pages.json"],
+  };
   for (const key of files) {
-    const raw = JSON.parse(readFileSync(join(root, key + ".json"), "utf8"));
-    raw.records = (raw.records || []).map((rec) => ({
-      id: rec.id,
-      name: rec.n,
-      address: rec.a,
-      county: rec.c,
-      town: rec.t || "",
-      lon: rec.x,
-      lat: rec.y,
-      alias: rec.al || "",
-    }));
-    bundle[key + ".json"] = raw;
+    const raw = source
+      ? JSON.parse(readFileSync(join(root, key + ".json"), "utf8"))
+      : (fixture[key + ".json"] || { records: [] });
+    bundle[key + ".json"] = expand(raw);
   }
   return bundle;
 }

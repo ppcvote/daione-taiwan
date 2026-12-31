@@ -55,6 +55,8 @@ npm run build
 npm run preview
 ```
 
+搜尋測試在本機有完整資料包時會用完整資料。GitHub Actions 沒有建好的資料包，改用 `app/src/search-fixture.json` 裡的少量官方名稱。
+
 技術：Vite、Preact、Workbox（vite-plugin-pwa）、IndexedDB、MapLibre GL、MiniSearch（中文以相鄰兩字斷詞）。搜尋會把臺與台視為相同，並用官方簡稱對照：台大醫院、成大醫院、北榮、中榮、高榮只對到唯一的官方院名；榮總、長庚、馬偕列出相符醫院，不指定其中一家。台北車站同時列出臺鐵臺北站與高鐵台北站。類型按鈕可限定避難所、防空、AED、醫院或消防。
 
 底圖使用內政部國土測繪中心行政區界線。可另下載同一機關、政府資料開放授權條款第 1 版的臺灣通用電子地圖 MBTiles（資料集 33384），依縣市裁切並只保留較低縮放。不快取國土測繪中心 WMTS 圖磚。
