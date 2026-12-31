@@ -16,8 +16,8 @@ export default defineConfig({
         start_url: "./",
         scope: "./",
         display: "standalone",
-        background_color: "#f6f1e7",
-        theme_color: "#f6f1e7",
+        background_color: "#f3ede3",
+        theme_color: "#f3ede3",
         icons: [
           { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
           { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
@@ -27,8 +27,7 @@ export default defineConfig({
       workbox: {
         clientsClaim: true,
         navigateFallback: "index.html",
-        navigateFallbackDenylist: [/^\/design(?:\/|$)/],
-        globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
+        globPatterns: ["**/*.{js,css,html,png,svg,webmanifest,txt,md}"],
         globIgnores: ["**/data/**", "**/handbooks/**", "**/__cursor/**"],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [

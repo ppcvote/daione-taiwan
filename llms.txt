@@ -1,0 +1,46 @@
+# DaiOne 厝邊平安
+
+DaiOne is an offline-first disaster-preparedness and civil-defense reference for Taiwan. It is not an official government service and does not replace official alerts or instructions.
+
+Source language: Traditional Chinese (Taiwan).
+
+## Guides
+
+Markdown versions of the cited guide cards:
+
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/index.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-airraid.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-quake.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-outage.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-typhoon.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-supply.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-nuclear.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-rumor.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/card-comms.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/alert-signals.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/alert-cbs.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/airraid.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/firstaid.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/phones.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/guides/kit.md
+- Local copies used by the app build: /guides/index.md
+
+Each card keeps the official quotation, source, and page or URL. Review status is currently 未審閱 unless a professional review is recorded.
+
+## Data
+
+- Data notes: https://github.com/ppcvote/daione-taiwan/blob/main/docs/DATA.md
+- License for official data: https://github.com/ppcvote/daione-taiwan/blob/main/LICENSE-DATA.md
+- Built bundles are generated locally by pipeline/build.py and are not stored in Git.
+
+## Corrections and contribution
+
+- Corrections: https://github.com/ppcvote/daione-taiwan/blob/main/CORRECTIONS.md
+- Contribution guide: https://github.com/ppcvote/daione-taiwan/blob/main/CONTRIBUTING.md
+- Translation board: https://github.com/ppcvote/daione-taiwan/blob/main/docs/TRANSLATION-BOARD.md
+
+## Limits
+
+- No military deployments or sensitive facility details
+- Yunlin County and Chiayi County air-raid lists remain known gaps
+- Walking times are estimates, not turn-by-turn routes

@@ -23,6 +23,9 @@
     "noneShare": 0.4216
   },
   "downloadedShare": 0.36,
+  "firstPackShare": 0.36,
+  "coreShare": 0.36,
+  "tierAssumption": null,
   "elderlyShare": 0.217,
   "unmatchedHome": 0,
   "allocation": {
@@ -52,7 +55,7 @@
   "populationTotal": 23197511,
   "populationMonth": "11511",
   "contentChars": {
-    "有效": 4034,
+    "有效": 4058,
     "無效/冗餘": 1576
   },
   "contentItems": {
@@ -142,7 +145,7 @@
   },
   "quarantineRecords": 234,
   "quarantineBytes": 60117,
-  "bundleBytes": 31780775,
+  "bundleBytes": 4745376,
   "fileBytes": {
     "aed-quarantine.json": 2898,
     "aed.json": 2458547,

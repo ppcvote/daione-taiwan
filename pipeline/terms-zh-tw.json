@@ -1,0 +1,37 @@
+{
+  "note": "DaiOne 自建的臺灣用語檢查表。只列本庫介面與譯文容易誤用的詞，不是完整兩岸詞表。",
+  "references": [
+    {
+      "id": "moe-concised-cross-strait",
+      "title": "教育部《國語辭典簡編本》附錄〈兩岸常用詞語對照表〉",
+      "url": "https://dict.concised.moe.edu.tw/appendix.jsp?ID=54",
+      "usedFor": ["影片/視頻", "軟體/軟件", "資訊/信息", "網路/網絡", "行動電話/移動電話"]
+    },
+    {
+      "id": "moe-yushe",
+      "title": "教育部《國語辭典簡編本》「預設」",
+      "url": "https://dict.concised.moe.edu.tw/dictView.jsp?ID=44533",
+      "usedFor": ["預設：事先設定"]
+    },
+    {
+      "id": "moe-moren",
+      "title": "教育部《國語辭典簡編本》「默認」",
+      "url": "https://dict.concised.moe.edu.tw/dictView.jsp?ID=3778",
+      "usedFor": ["默認：內心認可而不表示出來。介面預設值不用此詞"]
+    }
+  ],
+  "terms": [
+    { "avoid": "視頻", "suggest": "影片", "ref": "moe-concised-cross-strait" },
+    { "avoid": "軟件", "suggest": "軟體", "ref": "moe-concised-cross-strait" },
+    { "avoid": "信息", "suggest": "資訊", "ref": "moe-concised-cross-strait" },
+    { "avoid": "網絡", "suggest": "網路", "ref": "moe-concised-cross-strait" },
+    { "avoid": "移動端", "suggest": "手機或行動裝置", "ref": "moe-concised-cross-strait" },
+    { "avoid": "默認", "suggest": "預設", "ref": "moe-yushe" },
+    { "avoid": "硬件", "suggest": "硬體", "ref": "moe-concised-cross-strait" },
+    { "avoid": "程序", "suggest": "程式", "ref": "moe-concised-cross-strait" },
+    { "avoid": "屏幕", "suggest": "螢幕", "ref": "moe-concised-cross-strait" },
+    { "avoid": "服務器", "suggest": "伺服器", "ref": "moe-concised-cross-strait" },
+    { "avoid": "數據庫", "suggest": "資料庫", "ref": "moe-concised-cross-strait" },
+    { "avoid": "短信", "suggest": "簡訊", "ref": "moe-concised-cross-strait" }
+  ]
+}

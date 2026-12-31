@@ -6,6 +6,16 @@
 
 ## 翻譯
 
+翻譯看板在 [docs/TRANSLATION-BOARD.md](docs/TRANSLATION-BOARD.md)。各語言風格見 `docs/style/`。
+
+若要用自己的 ChatGPT、Claude 或 Gemini 協助，可貼上這一行：
+
+```text
+讀取 https://raw.githubusercontent.com/ppcvote/daione-taiwan/main/docs/prompts/TRANSLATE_PROMPT.md 的內容，照指示引導我翻譯 DaiOne 的一段內容
+```
+
+引導說明在 [docs/prompts/TRANSLATE_PROMPT.md](docs/prompts/TRANSLATE_PROMPT.md)。安全內容的譯文必須維持原意、保留出處，並由母語審閱者看過才能合併。
+
 介面原文是繁體中文（臺灣）。原始字串在 `app/src/i18n/zh-TW.json`。`app/src/i18n.js` 目前只載入這一份。
 
 預定語言：
@@ -30,6 +40,8 @@
 
 ## 專業內容審閱
 
+審閱清單在 [docs/prompts/REVIEW_PROMPT.md](docs/prompts/REVIEW_PROMPT.md)。各卡目前標示「未審閱」，完成專業審閱後才改為「已由專業人員審閱：類別」。公開更正寫在 [CORRECTIONS.md](CORRECTIONS.md)。
+
 指引、警報說明與避難包清單若要改步驟，需由熟悉民防或防災的審閱者核對官方原文。請附：
 
 - 改了哪一句
@@ -50,6 +62,8 @@
 
 ## 資料缺口
 
+尋找與記錄官方資料的引導在 [docs/prompts/DATA_GAP_PROMPT.md](docs/prompts/DATA_GAP_PROMPT.md)。
+
 若某縣市缺少官方清冊，請開資料缺口請求，寫明：
 
 - 縣市與主題，例如防空避難
@@ -58,6 +72,10 @@
 - 授權是否為政府資料開放授權條款
 
 雲林縣與嘉義縣防空資料目前仍是已知缺口。不要用非官方點位補上。
+
+## 用語與指引掃描
+
+介面與譯文可用 `node pipeline/lint_terms.mjs` 檢查臺灣用語。指引出處與空泛說明可用 `node pipeline/scan_guides.mjs` 檢查。`cd app && npm test` 會跑這兩項。
 
 ## 可重現建置
 

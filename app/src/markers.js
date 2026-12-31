@@ -79,23 +79,24 @@ export function markerImage(key, color) {
 }
 
 export function clusterImage(count, color) {
-  const size = 72;
+  const size = 64;
   const el = canvas(size);
   const ctx = el.getContext("2d");
   ctx.beginPath();
-  ctx.arc(36, 36, 28, 0, Math.PI * 2);
-  ctx.fillStyle = color;
+  ctx.arc(32, 32, 22, 0, Math.PI * 2);
+  ctx.fillStyle = color || "#7a6554";
+  ctx.globalAlpha = 0.92;
   ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = "#fffaf3";
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "#fffbf6";
   ctx.stroke();
-  ctx.fillStyle = "#fffaf3";
-  ctx.font = "700 26px sans-serif";
+  ctx.fillStyle = "#fffbf6";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  const label = count > 999 ? "999+" : String(count);
-  ctx.font = label.length > 3 ? "700 20px sans-serif" : "700 26px sans-serif";
-  ctx.fillText(label, 36, 38);
+  const label = count > 99 ? "多" : String(count);
+  ctx.font = label.length > 2 ? "700 18px sans-serif" : "700 20px sans-serif";
+  ctx.fillText(label, 32, 33);
   return ctx.getImageData(0, 0, size, size);
 }
 

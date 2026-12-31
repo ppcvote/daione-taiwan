@@ -12,15 +12,17 @@ import { t } from "./i18n.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
 import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
-import { EmptyArt, Icon, IslandMark, RidgeArt, Wordmark } from "./icons.jsx";
+import { EmptyArt, Icon, Wordmark } from "./icons.jsx";
 import { clusterImage, ensureMarkerImages } from "./markers.js";
+import { walkLine } from "./walk.js";
+import { NEED_GROUPS, SCENARIOS, SECONDARY_PLACES, scenarioById, scenarioCard, scenarioSteps } from "./scenarios.js";
+import { reviewLabel } from "./review.js";
 
 const TABS = [
-  ["map", t("tab.map"), "map"],
-  ["search", t("tab.search"), "search"],
-  ["guide", t("tab.guide"), "guide"],
-  ["kit", t("tab.kit"), "kit"],
-  ["more", t("tab.more"), "more"],
+  ["home", "首頁", "home"],
+  ["map", "附近", "map"],
+  ["kit", "準備", "kit"],
+  ["more", "更多", "more"],
 ];
 
 const LAYERS = [
@@ -162,7 +164,12 @@ function layerLabel(key) {
 
 function route() {
   const hash = location.hash.replace(/^#\/?/, "") || "home";
-  return hash.split("?")[0];
+  return hash.split("?")[0].split("/")[0] || "home";
+}
+
+function routeId() {
+  const hash = location.hash.replace(/^#\/?/, "") || "home";
+  return hash.split("?")[0].split("/")[1] || "";
 }
 
 function greetingNow() {
@@ -242,6 +249,7 @@ function locateMessage(err) {
 
 export function App() {
   const [tab, setTab] = useState(route());
+  const [pageId, setPageId] = useState(routeId());
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "system");
   const [largeText, setLargeText] = useState(localStorage.getItem("large-text") === "1");
   const [highContrast, setHighContrast] = useState(localStorage.getItem("high-contrast") === "1");
@@ -309,10 +317,13 @@ export function App() {
   const [indexReady, setIndexReady] = useState(false);
   const mapNode = useRef(null);
   const mapRef = useRef(null);
+  const [mapNeed, setMapNeed] = useState("shelter");
+  const [sheetOpen, setSheetOpen] = useState(true);
+  const nearPins = useRef([]);
   const [layerOn, setLayerOn] = useState({
-    shelters: true,
-    airraid: true,
-    aed: true,
+    shelters: false,
+    airraid: false,
+    aed: false,
     fire: false,
     police: false,
     eoc: false,
@@ -334,9 +345,16 @@ export function App() {
   });
 
   useEffect(() => {
-    const onHash = () => setTab(route());
+    const onHash = () => {
+      setTab(route());
+      setPageId(routeId());
+    };
     addEventListener("hashchange", onHash);
-    if (localStorage.getItem("easy-mode") === "1" && !location.hash) location.hash = "#/home";
+    if (!location.hash) location.hash = "#/home";
+    else if (route() === "near") location.hash = "#/map";
+    if (new URLSearchParams(location.search).get("text") === "200") {
+      document.documentElement.setAttribute("data-text", "200");
+    }
     const onOnline = () => setOnline(navigator.onLine);
     addEventListener("online", onOnline);
     addEventListener("offline", onOnline);
@@ -359,7 +377,7 @@ export function App() {
     localStorage.setItem("theme", theme);
     const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#1c1714" : "#f6f1e7");
+    if (meta) meta.setAttribute("content", dark ? "#1c1714" : "#f3ede3");
   }, [theme]);
 
   useEffect(() => {
@@ -786,7 +804,7 @@ export function App() {
     performance.mark("offline-prep-map-created");
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const paintLayers = () => {
-      if (!dataRef.current?.["shelters.json"] || map.getSource("shelters")) return;
+      if (!dataRef.current?.["shelters.json"] || map.getSource("county")) return;
       performance.mark("offline-prep-map-load");
       const bundle = dataRef.current || data;
       const addLine = (id, file, color, width) => {
@@ -810,8 +828,7 @@ export function App() {
           const split = id.lastIndexOf("-");
           const key = id.slice(3, split);
           const count = Number(id.slice(split + 1)) || 0;
-          const color = LAYERS.find(([layerId]) => layerId === key)?.[2] || "#1f7a4d";
-          map.addImage(id, clusterImage(count, color), { pixelRatio: 2 });
+          map.addImage(id, clusterImage(count, "#6b5344"), { pixelRatio: 2 });
         });
       }
       const addPointLayer = (key) => {
@@ -821,19 +838,20 @@ export function App() {
           type: "geojson",
           data: geoFor(key, visibleRecords(key, dataRef.current || bundle)),
           cluster: true,
-          clusterRadius: 48,
-          clusterMaxZoom: 14,
+          clusterRadius: 56,
+          clusterMaxZoom: 12,
         });
         map.addLayer({
           id: key + "-cluster",
           type: "symbol",
           source: key,
           filter: ["has", "point_count"],
+          maxzoom: 12.5,
           layout: {
             visibility: "visible",
             "icon-image": ["concat", "cl-", key, "-", ["to-string", ["get", "point_count"]]],
             "icon-allow-overlap": true,
-            "icon-size": 0.72,
+            "icon-size": 0.62,
           },
         });
         map.addLayer({
@@ -864,18 +882,14 @@ export function App() {
           const rec = found ? { ...expandRecord(found, dataRef.current?.["sources.json"]), type: key } : null;
           if (rec) {
             setSelected(rec);
-            setNearSheet(false);
-            setSheetSnap("full");
+            location.hash = "#/place/" + rec.id;
           }
         });
       };
-      addPointLayer("shelters");
-      addPointLayer("aed");
       if (mapNode.current) mapNode.current.dataset.pointsReady = "1";
       performance.mark("offline-prep-points");
-      addPointLayer("airraid");
       performance.mark("offline-prep-airraid");
-      for (const key of ["fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks"]) {
+      for (const [key] of LAYERS) {
         if (layerOn[key]) addPointLayer(key);
       }
       map.__addPointLayer = addPointLayer;
@@ -1207,6 +1221,50 @@ export function App() {
     return nearest(records, here.lat, here.lon, 15);
   }, [here, data, nearType]);
 
+  const needPlaces = useMemo(() => {
+    if (!here || !data) return [];
+    const group = NEED_GROUPS[mapNeed] || NEED_GROUPS.shelter;
+    const rows = [];
+    for (const [key] of group.layers) {
+      for (const item of nearest(data[key + ".json"]?.records || [], here.lat, here.lon, 6)) {
+        rows.push({ ...item, type: key });
+      }
+    }
+    return rows.sort((a, b) => a.meters - b.meters).slice(0, 5);
+  }, [here, data, mapNeed]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    nearPins.current.forEach((pin) => pin.remove());
+    nearPins.current = [];
+    if (!map || tab !== "map" || !here) return;
+    needPlaces.slice(0, 3).forEach((item, index) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "near-pin";
+      el.textContent = String(index + 1);
+      el.setAttribute("aria-label", `${index + 1} ${item.name}`);
+      el.addEventListener("click", (event) => {
+        event.stopPropagation();
+        setSelected(item);
+        location.hash = "#/place/" + item.id;
+      });
+      nearPins.current.push(new maplibregl.Marker({ element: el }).setLngLat([item.lon, item.lat]).addTo(map));
+    });
+  }, [needPlaces, here, tab, ready, data]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !here || tab !== "map" || !needPlaces.length) return;
+    const bounds = new maplibregl.LngLatBounds([here.lon, here.lat], [here.lon, here.lat]);
+    needPlaces.slice(0, 3).forEach((item) => bounds.extend([item.lon, item.lat]));
+    try {
+      map.fitBounds(bounds, { padding: { top: 168, bottom: 196, left: 28, right: 28 }, maxZoom: 16, duration: 0 });
+    } catch {
+      map.jumpTo({ center: [here.lon, here.lat], zoom: 15 });
+    }
+  }, [needPlaces, here, tab, mapNeed]);
+
   const stale = manifest && daysSince(manifest.generatedAt) > (manifest.staleAfterDays || 180);
   const reminders = expiryReminders(kit);
 
@@ -1222,7 +1280,11 @@ export function App() {
   function openGuideLink(link) {
     if (link.action === "near") {
       if (link.layer) setNearType(link.layer);
-      location.hash = "#/near";
+      if (link.layer === "airraid" || link.layer === "shelters") setMapNeed("shelter");
+      if (link.layer === "hospitals" || link.layer === "aed") setMapNeed("medical");
+      if (link.layer === "water" || link.layer === "supply" || link.layer === "gas") setMapNeed("supply");
+      setSheetOpen(true);
+      location.hash = "#/map";
       return;
     }
     if (link.action === "map") {
@@ -1305,7 +1367,7 @@ export function App() {
   function printAreaSheet() {
     if (!here) {
       setShareStatus("請先定位或手動選擇位置，才能產生附近地點的一頁紙。");
-      location.hash = "#/near";
+      location.hash = "#/map";
       return;
     }
     const html = sheetHtml({
@@ -1380,14 +1442,13 @@ export function App() {
           <span class="status-chip" role="status">{online ? "連線中" : "離線模式"}{manifest?.version ? ` · 資料 ${manifest.version}` : ""}</span>
         </div>
       </header>
-      <div class={"banner" + (mapMode || tab === "home" ? " compact" : "")} role="note">
-        {t("banner")}
-        {stale ? " 資料可能過時，請以現場標示與官方公告為準。" : ""}
-      </div>
+      {mapMode ? null : (
+        <p class="quiet-note">這不是官方政府服務。緊急時請聽警報和現場人員指示。{stale ? " 資料可能過時，請以現場標示與官方公告為準。" : ""}</p>
+      )}
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
         {mapError && tab === "map" ? <p class="card" role="alert">{mapError}</p> : null}
-        {!ready && !bootMap && tab !== "guide" && tab !== "kit" ? (
+        {!ready && !bootMap && tab !== "guide" && tab !== "kit" && tab !== "home" && tab !== "go" && tab !== "more" && tab !== "place" ? (
           <DownloadPanel
             progress={progress}
             onDownload={() => { setAwaitDownload(false); autoStarted.current = true; downloadAll(); }}
@@ -1415,27 +1476,47 @@ export function App() {
 
         {bootMap ? (
           <section class={"map-shell" + ((nearSheet || selected) ? " sheet-" + sheetSnap : "")}>
-            <div class="map-toolbar no-print">
+            <div class="map-chrome no-print">
+            <div class="map-toolbar">
               <button class="primary locate-main" onClick={locate} disabled={locateBusy}>
                 <Icon name="locate" size={18} />
-                {locateBusy ? "定位中…" : "一鍵定位"}
+                {locateBusy ? "定位中…" : "定位找附近"}
               </button>
-              <button onClick={() => { setLayerPanel((v) => !v); setNearSheet(false); }} aria-expanded={layerPanel}>
+              <button onClick={() => { setLayerPanel((v) => !v); }} aria-expanded={layerPanel}>
                 <Icon name="layers" size={18} />
-                圖層
+                進階圖層
               </button>
-              <button onClick={() => { setPickMode((v) => !v); setShowFallback(true); }}>
+              <button onClick={() => {
+                setPickMode((v) => {
+                  const next = !v;
+                  setShowFallback(next);
+                  return next;
+                });
+              }}>
+                <Icon name="pin" size={18} />
                 {pickMode ? "取消選點" : "地圖選點"}
               </button>
-              <button onClick={downloadBasemap}>下載底圖</button>
+              <button onClick={downloadBasemap}>
+                <Icon name="map" size={18} />
+                下載底圖
+              </button>
+            </div>
+            <div class="need-chips" role="group" aria-label="地圖上要看什麼">
+              {Object.entries(NEED_GROUPS).map(([key, group]) => (
+                <button key={key} type="button" aria-pressed={mapNeed === key} onClick={() => { setMapNeed(key); setSheetOpen(true); setShowFallback(false); setPickMode(false); }}>
+                  <Icon name={key === "medical" ? "hospital" : key === "supply" ? "supply" : "shelter"} size={18} />
+                  {group.label}
+                </button>
+              ))}
             </div>
             {(hereCounty === "雲林縣" || hereCounty === "嘉義縣" || hereCounty === "金門縣") ? (
               <p class="card map-gap" role="status">這個縣市的官方防空清冊這次沒有可用的本縣點位。地圖上的防空點可能在鄰近縣市，不代表附近沒有避難處。請看現場「防空避難」標示，並聽警方與村里通知。</p>
             ) : null}
             {layerPanel ? (
-              <div class="layer-sheet" role="group" aria-label="圖層">
+              <div class="layer-sheet" role="group" aria-label="進階圖層">
+                <p>平常先看最近的躲避、醫療、補給。這些圖層需要時再打開。</p>
                 <details class="layer-note">
-                  <summary>圖層說明</summary>
+                  <summary>這些圖層是什麼</summary>
                   <p class="muted">核安計畫區由公告村里名單套疊村里界產生。公告 111-02-10，114-07-16 檢討後範圍不變。</p>
                   <p class="muted">斷層敏感區是公告範圍，不是斷層線。未下載時請到「更多」下載。</p>
                   <p class="muted">配售站與供水站只含本次取得的官方清冊。沒有座標的站點不會出現在地圖上。供水站狀態以官方公告為準。</p>
@@ -1491,10 +1572,8 @@ export function App() {
                 </label>
               </div>
             ) : null}
+            </div>
             <div id="map" ref={mapNode} role="application" aria-label="離線地圖"></div>
-            <button class="locate-fab primary" onClick={locate} disabled={locateBusy} aria-label={locateBusy ? "定位中" : "一鍵定位"}>
-              <Icon name="locate" size={22} />
-            </button>
             {locateError || showFallback ? (
               <div class="fallback-sheet card">
                 {locateError ? <p role="alert">{locateError}</p> : <p>也可以手動選擇位置。定位只留在這支手機。</p>}
@@ -1519,57 +1598,53 @@ export function App() {
                 </div>
               </div>
             ) : null}
-            {(nearSheet || selected) && !layerPanel && !(locateError || showFallback) ? (
-              <MapSheet snap={sheetSnap} onSnap={setSheetSnap}>
-                {selected ? (
-                  <>
-                    <div class="row" style="justify-content:space-between">
-                      <button onClick={() => { setSelected(null); if (here) setNearSheet(true); }}>回附近清單</button>
-                      <button onClick={() => { setSelected(null); setNearSheet(false); }}>收合</button>
-                    </div>
-                    <PlaceCard
-                      place={selected}
-                      onCopy={async () => {
-                        const text = selected.address || selected.name;
-                        const ok = await copyText(text);
-                        setToast(ok ? "地址已複製，可以貼給家人" : "這支手機無法自動複製，請長按地址");
-                      }}
-                      onOpen={() => {
-                        if (!Number.isFinite(selected.lat) || !Number.isFinite(selected.lon)) return;
-                        window.open(`https://www.google.com/maps/search/?api=1&query=${selected.lat},${selected.lon}`, "_blank", "noopener");
-                      }}
-                    />
-                  </>
-                ) : here ? (
-                  <>
-                    <div class="row" style="justify-content:space-between">
-                      <strong>附近地點 · {here.label}</strong>
-                      <button onClick={() => setNearSheet(false)}>收合</button>
-                    </div>
-                    <p class="muted">別慌，先看最近的避難處。</p>
-                    {nearGroups.map((group) => (
-                      <div key={group.key}>
-                        <h3>{group.label}</h3>
-                        {group.items.length ? group.items.map((item) => (
-                          <button
-                            class="near-item"
-                            key={item.id}
-                            onClick={() => {
-                              setSelected({ ...item, type: group.key });
-                              setSheetSnap("full");
-                              mapRef.current?.flyTo({ center: [item.lon, item.lat], zoom: 16 });
-                            }}
-                          >
-                            <strong>{item.name}</strong>
-                            <span>{formatDistance(item.meters)} · 向{item.dirLabel}</span>
-                          </button>
-                        )) : <p class="muted">這附近還沒有可用的{group.label}資料。</p>}
-                      </div>
-                    ))}
-                  </>
-                ) : (
-                  <p class="muted">先定位，或在地圖上選一個位置，附近的避難處就會列在這裡。</p>
-                )}
+            {!layerPanel && !(locateError || showFallback) ? (
+              <MapSheet snap={sheetOpen ? "full" : "peek"} onSnap={() => setSheetOpen((v) => !v)}>
+                <div class="sheet-actions">
+                  <button type="button" onClick={() => setSheetOpen((v) => !v)}>
+                    <Icon name={sheetOpen ? "close" : "guide"} size={18} />
+                    {sheetOpen ? "收起附近清單" : "打開附近清單"}
+                  </button>
+                </div>
+                {sheetOpen ? (
+                  here ? (
+                    <>
+                      <h3>最近的{(NEED_GROUPS[mapNeed] || NEED_GROUPS.shelter).label}</h3>
+                      <p class="muted">{here.label}</p>
+                      {needPlaces.length ? needPlaces.map((item, index) => (
+                        <button
+                          class="near-item"
+                          key={item.id}
+                          onClick={() => {
+                            setSelected(item);
+                            location.hash = "#/place/" + item.id;
+                          }}
+                        >
+                          <span class="muted">{index + 1} · {layerLabel(item.type)}</span>
+                          <strong>{item.name}</strong>
+                          <span class="place-walk">{walkLine(item)}</span>
+                          <span class="muted">{item.address}</span>
+                        </button>
+                      )) : <p class="muted">這附近還沒有可用的地點資料。</p>}
+                      <details>
+                        <summary>消防、警察、應變中心</summary>
+                        {SECONDARY_PLACES.map(([key, label]) => {
+                          const item = nearest(data?.[key + ".json"]?.records || [], here.lat, here.lon, 1)[0];
+                          if (!item) return <p class="muted" key={key}>還沒有{label}資料。</p>;
+                          return (
+                            <button class="near-item" key={key} onClick={() => { setSelected({ ...item, type: key }); location.hash = "#/place/" + item.id; }}>
+                              <span class="muted">{label}</span>
+                              <strong>{item.name}</strong>
+                              <span class="place-walk">{walkLine(item)}</span>
+                            </button>
+                          );
+                        })}
+                      </details>
+                    </>
+                  ) : (
+                    <p class="muted">先按「定位找附近」，或用地圖選點。附近清單會列在這裡。</p>
+                  )
+                ) : null}
               </MapSheet>
             ) : null}
             <p class="map-attr muted">
@@ -1580,35 +1655,73 @@ export function App() {
           </section>
         ) : null}
 
-        {ready && tab === "home" ? (
-          easyMode ? (
-            <EasyHome
-              onNear={() => { setNearType("shelters"); location.hash = "#/map"; setNearSheet(true); }}
-              onGuide={() => { location.hash = "#/guide"; }}
-              onKit={() => { location.hash = "#/kit"; }}
-              onFamily={() => { location.hash = "#/more"; }}
-              onReady={() => { location.hash = "#/ready"; }}
-            />
-          ) : (
+        {tab === "home" ? (
+          <>
             <HomeScreen
-              manifest={manifest}
-              ready={ready}
+              here={here}
               kit={kit}
-              family={family}
-              persistState={persistState}
-              onEasy={() => setEasyMode(true)}
+              easyMode={easyMode}
               onNear={() => {
                 location.hash = "#/map";
+                setSheetOpen(true);
                 setNearSheet(true);
-                setSheetSnap("mid");
                 if (!here) locate();
               }}
               onSearch={() => { location.hash = "#/search"; }}
-              onGuide={() => { location.hash = "#/guide"; }}
               onKit={() => { location.hash = "#/kit"; }}
-              onReady={() => { location.hash = "#/ready"; }}
+              onGuide={() => { location.hash = "#/guide"; }}
             />
-          )
+            {!ready ? (
+              <DownloadPanel
+                progress={progress}
+                onDownload={() => { setAwaitDownload(false); autoStarted.current = true; downloadAll(); }}
+                onImport={importShareFile}
+                persistState={persistState}
+                installEvent={installEvent}
+                estimate={estimate}
+                shareStatus={shareStatus}
+                easyMode={easyMode}
+                onEasy={() => setEasyMode(true)}
+                onGuide={() => { location.hash = "#/guide"; }}
+                onKit={() => { location.hash = "#/kit"; }}
+                awaitDownload={awaitDownload}
+                needCounty={needCounty}
+                onCounty={(county) => { setNeedCounty(false); setPackCounty(county); localStorage.setItem("offline-prep-county", county); autoStarted.current = true; downloadAll({ county }); }}
+                onFallback={() => { setNeedCounty(false); autoStarted.current = true; downloadAll({ fallback: true }); }}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {tab === "go" ? (
+          <ScenarioScreen
+            id={pageId}
+            ready={ready}
+            here={here}
+            data={data}
+            onLocate={locate}
+            onNeed={(need) => { if (need) setMapNeed(need); }}
+            onOpenPlace={(place) => {
+              setSelected(place);
+              location.hash = "#/place/" + place.id;
+            }}
+          />
+        ) : null}
+
+        {tab === "place" ? (
+          <PlaceScreen
+            place={selected?.id === pageId ? selected : findPlace(data, pageId)}
+            here={here}
+            onBack={() => { location.hash = "#/map"; }}
+            onCopy={async (place) => {
+              const ok = await copyText(place.address || place.name);
+              setToast(ok ? "地址已複製，可以貼給家人" : "這支手機無法自動複製，請長按地址");
+            }}
+            onOpen={(place) => {
+              if (!Number.isFinite(place.lat) || !Number.isFinite(place.lon)) return;
+              window.open(`https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lon}`, "_blank", "noopener");
+            }}
+          />
         ) : null}
 
         {tab === "ready" ? (
@@ -1658,9 +1771,9 @@ export function App() {
               <p class="muted">{here ? "已依目前位置列出附近地點，也可繼續用關鍵字搜尋。" : "要查附近地點，請先到地圖按一鍵定位，或在附近頁手動選位置。"}</p>
             ) : null}
             {query.includes("附近") && here ? nearGroups.flatMap((group) => group.items.slice(0, 3).map((item) => (
-              <button class="result card" key={"near-" + item.id} onClick={() => { setSelected(item); location.hash = "#/map"; }}>
+              <button class="result card" key={"near-" + item.id} onClick={() => { setSelected(item); location.hash = "#/place/" + item.id; }}>
                 <strong>{item.name}</strong>
-                <span class="muted">{group.label} · {formatDistance(item.meters)} · 向{item.dirLabel}</span>
+                <span class="muted">{group.label} · {walkLine(item)}</span>
               </button>
             ))) : null}
             <div class="stack">
@@ -1685,12 +1798,7 @@ export function App() {
                       const rec = findPlace(data, hit.id);
                       setSelected(rec);
                       setHandbookHit(null);
-                      setNearSheet(false);
-                      setSheetSnap("full");
-                      if (rec && Number.isFinite(rec.lat) && Number.isFinite(rec.lon)) {
-                        mapRef.current?.flyTo({ center: [rec.lon, rec.lat], zoom: 16 });
-                      }
-                      location.hash = "#/map";
+                      location.hash = "#/place/" + hit.id;
                     } else if (hit.kind === "guide") {
                       setHandbookHit(null);
                       location.hash = "#/guide";
@@ -1816,7 +1924,7 @@ export function App() {
       </main>
       <nav class="tabs" aria-label="主要功能">
         {TABS.map(([id, label, icon]) => (
-          <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
+          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
             <Icon name={icon} size={20} />
             {label}
           </button>
@@ -1917,6 +2025,7 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
       {QUICK_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
           <h3>{card.title}</h3>
+          <p class="review-status">{reviewLabel(card.id)}</p>
           {card.steps.map((step, index) => (
             <div class="quote step" key={step.text}>
               <p><span class="step-num">{index + 1}</span>{step.text} <span class="muted">（{step.page}）</span></p>
@@ -1935,6 +2044,7 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
       {ALERT_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
           <h3>{card.title}</h3>
+          <p class="review-status">{reviewLabel(card.id)}</p>
           {card.note ? <p class="muted">{card.note}</p> : null}
           {card.sections.map((sec) => (
             <div class="quote step" key={sec.heading}>
@@ -1966,6 +2076,7 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
       {GUIDES.map((guide) => (
         <article class="card" key={guide.id} id={guide.id}>
           <h3>{guide.title}</h3>
+          <p class="review-status">{reviewLabel(guide.id)}</p>
           {guide.sections.map((sec) => (
             <div class="quote" key={sec.heading}>
               <strong>{sec.heading}</strong>
@@ -2117,80 +2228,162 @@ function KitChecklist({ items, onChange, reminders }) {
   );
 }
 
-function EasyHome({ onNear, onGuide, onKit, onFamily, onReady }) {
-  return (
-    <section class="easy-home">
-      <h2>{greetingNow()}</h2>
-      <p>別慌，先看最近的避難處。</p>
-      <button class="primary" onClick={onNear}>附近避難</button>
-      <button class="primary" onClick={onGuide}>指引</button>
-      <button class="primary" onClick={onKit}>避難包</button>
-      <button class="primary" onClick={onFamily}>家庭卡</button>
-      <button onClick={onReady}>離線準備檢查</button>
-    </section>
-  );
-}
-
-function HomeScreen({ manifest, ready, kit, family, persistState, onNear, onSearch, onGuide, onKit, onReady, onEasy }) {
+function HomeScreen({ here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
   const progress = kitProgress(kit);
-  const familyOk = Object.values(family || {}).some((value) => String(value || "").trim());
-  const checks = [ready, progress.pct >= 100, familyOk, persistState === "已持久保存"];
-  const pct = Math.round((checks.filter(Boolean).length / checks.length) * 100);
-  const updated = localStorage.getItem("offline-prep-updated-at") || manifest?.generatedAt;
+  const left = Math.max(0, progress.total - progress.done);
+  if (easyMode) {
+    return (
+      <section class="easy-home">
+        <h2 class="ask">發生什麼事？</h2>
+        <button class="primary" onClick={onNear}><Icon name="pin" size={22} />附近可以去哪</button>
+        {SCENARIOS.map((item) => (
+          <button class="primary" key={item.id} onClick={() => { location.hash = "#/go/" + item.id; }}>
+            <Icon name={item.icon} size={22} />
+            {item.title}
+          </button>
+        ))}
+        <button class="primary" onClick={onKit}><Icon name="kit" size={22} />避難包</button>
+        <button class="primary" onClick={onGuide}><Icon name="guide" size={22} />完整指引</button>
+      </section>
+    );
+  }
   return (
     <section>
-      <article class="home-hero">
-        <p class="muted greet">{greetingNow()}</p>
-        <div class="hero-top">
-          <IslandMark size={54} />
-          <div class="hero-copy">
-            <h2>別慌，先看最近的避難處</h2>
-            <p class="muted">資料 {manifest?.version || "尚未下載"} · {formatWhen(updated)}</p>
-          </div>
-          <div class="ready-meter">
-            <div class="ready-ring" style={{ "--pct": pct }} aria-label={`離線就緒 ${pct}%`}>{pct}%</div>
-            <span class="muted">就緒</span>
-          </div>
-        </div>
-        <RidgeArt />
-      </article>
-      <div class="home-actions">
-        <button class="primary" onClick={onNear}>{t("home.near")}</button>
-        <button onClick={onEasy}>{t("home.easy")}</button>
+      {here ? <p class="muted">{here.label}</p> : <p class="muted">定位後，附近清單會列出走路時間。</p>}
+      <h2 class="ask">發生什麼事？</h2>
+      <button class="primary" onClick={onNear}>
+        <Icon name="pin" size={22} />
+        附近可以去哪
+      </button>
+      <div class="scenario-list">
+        {SCENARIOS.map((item) => (
+          <button class="scenario" key={item.id} onClick={() => { location.hash = "#/go/" + item.id; }}>
+            <Icon name={item.icon} size={24} />
+            <span class="scenario-text">
+              <strong>{item.title}</strong>
+              <small>{item.hint}</small>
+            </span>
+          </button>
+        ))}
       </div>
-      <div class="tile-grid">
-        <button class="tile" onClick={onSearch}><Icon name="search" /><strong>{t("home.search")}</strong><span class="muted">{t("home.searchHint")}</span></button>
-        <button class="tile" onClick={onGuide}><Icon name="guide" /><strong>{t("home.guide")}</strong><span class="muted">{t("home.guideHint")}</span></button>
-        <button class="tile" onClick={onKit}><Icon name="kit" /><strong>{t("home.kit")}</strong><span class="muted">已完成 {progress.pct}%</span></button>
-        <button class="tile" onClick={onReady}><Icon name="home" /><strong>{t("home.ready")}</strong><span class="muted">{t("home.readyHint")}</span></button>
+      <div class="home-tools">
+        <button onClick={onKit}><Icon name="kit" size={20} />避難包還有 {left} 項沒準備</button>
+        <button onClick={onSearch}><Icon name="search" size={20} />搜尋地點</button>
+        <button onClick={onGuide}><Icon name="guide" size={20} />看完整指引</button>
       </div>
     </section>
   );
 }
 
-function MapSheet({ snap, onSnap, children }) {
-  const startY = useRef(null);
-  function onPointerDown(event) {
-    startY.current = event.clientY;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+function ScenarioScreen({ id, ready, here, data, onLocate, onNeed, onOpenPlace }) {
+  const scenario = scenarioById(id);
+  const card = scenarioCard(id);
+  const steps = scenarioSteps(id, 5);
+  const places = useMemo(() => {
+    if (!here || !data || !scenario.layers.length) return [];
+    const rows = [];
+    for (const key of scenario.layers) {
+      for (const item of nearest(data[key + ".json"]?.records || [], here.lat, here.lon, 4)) {
+        rows.push({ ...item, type: key });
+      }
+    }
+    return rows.sort((a, b) => a.meters - b.meters).slice(0, 4);
+  }, [here, data, scenario]);
+  return (
+    <section class="stack">
+      <button class="back-link" onClick={() => { location.hash = "#/home"; }}>
+        <Icon name="home" size={18} />
+        回首頁
+      </button>
+      <h2>{scenario.title}</h2>
+      <p class="review-status">{reviewLabel(scenario.cardId)}</p>
+      <p>{scenario.hint}。步驟照官方原文，頁碼寫在各段後面。</p>
+      <h3>照這幾步做</h3>
+      <ol class="steps">
+        {steps.map((step, index) => (
+          <li key={step.text}>
+            <span class="step-num">{index + 1}</span>
+            <div>
+              <p>{step.text}</p>
+              <p class="muted">{step.source} · {/^\d+$/.test(String(step.page)) ? `第 ${step.page} 頁` : step.page}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p class="muted">來源：{[...new Set(steps.map((step) => step.source))].join("、")}。<a href={steps[0].url}>官方頁面</a></p>
+      {card.note ? <p class="muted">{card.note}</p> : null}
+      {scenario.layers.length ? (
+        <>
+          <h3>最近能去哪</h3>
+          {!ready ? <p class="card">地點資料還在下載。步驟現在就能看。</p> : null}
+          {ready && !here ? (
+            <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />定位找附近</button>
+          ) : null}
+          {places.map((item, index) => (
+            <button class="near-item" key={item.id} onClick={() => onOpenPlace(item)}>
+              <span class="muted">{index + 1} · {layerLabel(item.type)}</span>
+              <strong>{item.name}</strong>
+              <span class="place-walk">{walkLine(item)}</span>
+              <span class="muted">{item.address}</span>
+            </button>
+          ))}
+          {ready && here && !places.length ? <p class="muted">這附近還沒有可用的地點資料。請看現場標示，並聽現場人員指示。</p> : null}
+          <button onClick={() => { onNeed(scenario.need); location.hash = "#/map"; }}>
+            <Icon name="map" size={20} />
+            打開附近地圖
+          </button>
+        </>
+      ) : null}
+      <button onClick={() => {
+        location.hash = "#/guide";
+        const target = scenario.cardId;
+        requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: "start" }));
+      }}>
+        <Icon name="guide" size={20} />
+        看完整說明
+      </button>
+    </section>
+  );
+}
+
+function PlaceScreen({ place, here, onBack, onCopy, onOpen }) {
+  if (!place) {
+    return (
+      <section class="stack">
+        <button class="back-link" onClick={onBack}><Icon name="map" size={18} />回附近</button>
+        <p class="card">找不到這個地點。可能還沒下載資料，或這個點沒有官方座標。</p>
+      </section>
+    );
   }
-  function onPointerUp(event) {
-    if (startY.current == null) return;
-    const dy = event.clientY - startY.current;
-    startY.current = null;
-    if (dy < -36) onSnap(snap === "peek" ? "mid" : "full");
-    else if (dy > 36) onSnap(snap === "full" ? "mid" : "peek");
-  }
+  const located = here && Number.isFinite(place.lat) && Number.isFinite(place.lon)
+    ? nearest([place], here.lat, here.lon, 1)[0]
+    : place;
+  return (
+    <section class="stack">
+      <button class="back-link" onClick={onBack}><Icon name="map" size={18} />回附近</button>
+      <article class="card">
+        <span class={"place-badge " + (place.type || "")}>{layerLabel(place.type) || "地點"}</span>
+        <h2 class="place-title">{place.name}</h2>
+        {located?.meters != null ? <p class="place-walk">{walkLine(located)}</p> : null}
+        <p>{place.address || "官方清單未列地址"}</p>
+        {place.type === "hospitals" && (place.hazards || place.grade) ? <p>緊急醫療能力：{place.hazards || place.grade}</p> : null}
+        {place.type === "water" && place.grade ? <p>{place.grade}</p> : null}
+        {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋。</p> : null}
+        <div class="place-actions">
+          <button onClick={() => onCopy(place)}><Icon name="copy" size={18} />複製地址</button>
+          {Number.isFinite(place.lat) && Number.isFinite(place.lon) ? (
+            <button onClick={() => onOpen(place)}><Icon name="external" size={18} />用其他地圖開啟</button>
+          ) : null}
+        </div>
+        <PlaceMeta place={place} />
+      </article>
+    </section>
+  );
+}
+
+function MapSheet({ snap, children }) {
   return (
     <div class="map-sheet" data-snap={snap} role="dialog" aria-label="附近與地點">
-      <div
-        class="sheet-grab"
-        onPointerDown={onPointerDown}
-        onPointerUp={onPointerUp}
-        aria-hidden="true"
-      >
-        <div class="sheet-handle"></div>
-      </div>
       {children}
     </div>
   );
@@ -2375,9 +2568,10 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
             <option value="dark">深色</option>
           </select>
         </label>
-        <label class="row"><input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} /> 大字</label>
+        <label class="row"><input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} /> 字再大一點</label>
         <label class="row"><input type="checkbox" checked={highContrast} onChange={(e) => setHighContrast(e.target.checked)} /> 高對比</label>
         <label class="row"><input type="checkbox" checked={easyMode} onChange={(e) => { setEasyMode(e.target.checked); if (e.target.checked) location.hash = "#/home"; }} /> 簡易首頁</label>
+        <p class="muted">語言：目前畫面是繁體中文。其他語言會在審閱完成後才放上。</p>
       </article>
 
       <article class="card stack no-print" id="remove-offline">
@@ -2444,6 +2638,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
 }
 
 function findPlace(bundle, id) {
+  if (!bundle || !id) return null;
   for (const [key] of LAYERS) {
     const rec = (bundle[key + ".json"]?.records || []).find((r) => r.id === id);
     if (rec) return { ...rec, type: rec.type || key };

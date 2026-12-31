@@ -64,7 +64,7 @@ The interface source language is Traditional Chinese. Other languages are reserv
 
 ## Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for translation, content review, field verification, data-gap reports, and reproducible builds. Report security issues through [SECURITY.md](SECURITY.md). Do not add military deployments or sensitive facility details; see [RED-LINES.md](RED-LINES.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for translation, content review, field verification, data-gap reports, and reproducible builds. The translation board is [docs/TRANSLATION-BOARD.md](docs/TRANSLATION-BOARD.md). Guide cards in Markdown are under [docs/guides/](docs/guides/index.md). Public corrections are in [CORRECTIONS.md](CORRECTIONS.md). Report security issues through [SECURITY.md](SECURITY.md). Do not add military deployments or sensitive facility details; see [RED-LINES.md](RED-LINES.md).
 
 ## Limits
 

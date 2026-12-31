@@ -1,3 +1,5 @@
+import ISLAND from "./island-mark.json";
+
 const PATHS = {
   map: "M4 6.5 9 4.5l6 2 5-2v13l-5 2-6-2-5 2z M9 4.5v13 M15 6.5v13",
   search: "M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z M16.2 16.2 20 20",
@@ -46,8 +48,11 @@ export function Wordmark() {
 
 export function IslandMark({ size = 56 }) {
   return (
-    <svg class="island-mark" width={size} height={Math.round(size * 1.25)} viewBox="0 0 64 80" aria-hidden="true">
-      <path d="M42.2 6 47 8.8 50.6 11.8 49.8 15.2 48.2 20 45 26.4 43 32.4 41.4 38.4 40.2 44.4 37.8 50.4 34.6 56.4 31 61.6 28.6 66.4 26.2 72 25.4 74 22.2 71.6 19.8 66.4 17 61.2 15 55.6 13.8 49.6 13.4 43.6 15 37.6 17 31.6 20.2 26.4 25 21.6 29.4 16.4 33 11.6 37.4 7.6Z" fill="currentColor" />
+    <svg class="island-mark" width={size} height={Math.round(size * 1.25)} viewBox={ISLAND.viewBox} aria-hidden="true">
+      <path d={ISLAND.main} fill="currentColor" />
+      <path d={ISLAND.penghu} fill="currentColor" />
+      <path d={ISLAND.kinmen} fill="currentColor" />
+      <path d={ISLAND.matsu} fill="currentColor" />
     </svg>
   );
 }

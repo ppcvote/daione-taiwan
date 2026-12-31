@@ -1,0 +1,26 @@
+# DaiOne 指引卡 Markdown
+
+這些檔由 `pipeline/export_docs.mjs` 從程式裡的官方摘錄產生。
+
+- [停電](card-outage.md)
+- [通訊中斷](card-comms.md)
+- [空襲警報](card-airraid.md)
+- [地震](card-quake.md)
+- [颱風與淹水](card-typhoon.md)
+- [封鎖與物資短缺](card-supply.md)
+- [假訊息辨識](card-rumor.md)
+- [核子事故](card-nuclear.md)
+- [防空警報怎麼分辨](alert-signals.md)
+- [國家級警報與災防告警](alert-cbs.md)
+- [使用前請先讀](disclaimer.md)
+- [緊急避難包與家庭物資](kit.md)
+- [警報怎麼聽](alerts.md)
+- [聽到防空警報時](airraid.md)
+- [假訊息與正確消息](info.md)
+- [停水與停電](outage.md)
+- [通訊中斷與廣播頻率](comms.md)
+- [急救速查](firstaid.md)
+- [緊急電話](phones.md)
+- [家庭緊急會合](family.md)
+- [災害避難與坡地、水災](compound.md)
+- [民生必需品配售](ration.md)

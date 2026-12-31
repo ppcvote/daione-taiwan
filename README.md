@@ -61,10 +61,12 @@ npm run preview
 
 底圖使用內政部國土測繪中心行政區界線。可另下載同一機關、政府資料開放授權條款第 1 版的臺灣通用電子地圖 MBTiles（資料集 33384），依縣市裁切並只保留較低縮放。不快取國土測繪中心 WMTS 圖磚。
 
-地圖頁可一鍵定位並立刻列出最近的避難收容處所、防空避難與 AED。指引頁有情境速查卡與警報說明，步驟都附官方出處；空襲卡可連到最近的防空避難。官方警報示範音取自臺灣全民安全指引，授權依該站政府資料開放授權條款第 1 版，需另行下載，不計入核心資料包。更多頁可匯出含 SHA-256 的家庭緊急卡與縣市資料包，匯入時雜湊不符就不寫入。也可移除離線資料，並選擇是否保留家庭緊急卡。
+首頁先問「發生什麼事？」。情境頁列出附出處的官方步驟、最近能去的地方，以及完整指引。地圖預設只標最近的躲避、醫療或補給點，其餘圖層放在「進階圖層」。指引頁有情境速查卡與警報說明，步驟都附官方出處；各卡目前標示審閱狀態。官方警報示範音取自臺灣全民安全指引，授權依該站政府資料開放授權條款第 1 版，需另行下載，不計入核心資料包。更多頁可匯出含 SHA-256 的家庭緊急卡與縣市資料包，匯入時雜湊不符就不寫入。也可移除離線資料，並選擇是否保留家庭緊急卡。
+
+圖示與字標使用的島形，由本庫的官方縣市界簡化產生，見 [docs/brand/README.md](docs/brand/README.md)。指引卡的 Markdown 版在 [docs/guides/](docs/guides/index.md)。給模型閱讀的說明在 [llms.txt](llms.txt)。更正紀錄在 [CORRECTIONS.md](CORRECTIONS.md)。
 
 ## 參與
 
-翻譯、內容審閱、現場查核、資料缺口與可重現建置，見 [CONTRIBUTING.md](CONTRIBUTING.md)。安全性問題見 [SECURITY.md](SECURITY.md)。不收錄軍事部署與敏感設施資訊，見 [RED-LINES.md](RED-LINES.md)。
+翻譯、內容審閱、現場查核、資料缺口與可重現建置，見 [CONTRIBUTING.md](CONTRIBUTING.md)。翻譯看板在 [docs/TRANSLATION-BOARD.md](docs/TRANSLATION-BOARD.md)。安全性問題見 [SECURITY.md](SECURITY.md)。不收錄軍事部署與敏感設施資訊，見 [RED-LINES.md](RED-LINES.md)。
 
 評估紀錄在 `docs/evaluation-1000-personas.md` 與 `docs/evaluation-tiers.md`。那些數字來自固定種子的模擬，不是問卷。

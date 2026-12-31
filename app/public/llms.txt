@@ -1,0 +1,46 @@
+# DaiOne 厝邊平安
+
+DaiOne is an offline-first disaster-preparedness and civil-defense reference for Taiwan. It is not an official government service and does not replace official alerts or instructions.
+
+Source language: Traditional Chinese (Taiwan).
+
+## Guides
+
+Markdown versions of the cited guide cards:
+
+- /guides/index.md
+- /guides/card-airraid.md
+- /guides/card-quake.md
+- /guides/card-outage.md
+- /guides/card-typhoon.md
+- /guides/card-supply.md
+- /guides/card-nuclear.md
+- /guides/card-rumor.md
+- /guides/card-comms.md
+- /guides/alert-signals.md
+- /guides/alert-cbs.md
+- /guides/airraid.md
+- /guides/firstaid.md
+- /guides/phones.md
+- /guides/kit.md
+- /guides/disclaimer.md
+- /guides/alerts.md
+- /guides/info.md
+- /guides/outage.md
+- /guides/comms.md
+- /guides/family.md
+- /guides/compound.md
+- /guides/ration.md
+
+Each card keeps the official quotation, source, and page or URL. Review status is currently 未審閱 unless a professional review is recorded.
+
+## Data
+
+- /DATA.md
+
+## Project documents
+
+- https://github.com/ppcvote/daione-taiwan/blob/main/CORRECTIONS.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/docs/TRANSLATION-BOARD.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/CONTRIBUTING.md
+- https://github.com/ppcvote/daione-taiwan/blob/main/llms.txt
