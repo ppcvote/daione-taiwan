@@ -27,6 +27,7 @@ export default defineConfig({
       workbox: {
         clientsClaim: true,
         navigateFallback: "index.html",
+        navigateFallbackDenylist: [/^\/design(?:\/|$)/],
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest}"],
         globIgnores: ["**/data/**", "**/handbooks/**", "**/__cursor/**"],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,

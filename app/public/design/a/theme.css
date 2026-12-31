@@ -1,0 +1,36 @@
+body { background: #f2f2f7; color: #1c1c1e; }
+.top { background: #f2f2f7; }
+.brand, .top h1, h2, .ask { color: #1c1c1e; }
+.quiet, .here, .place-addr, .steps small, .scenario small { color: #3a3a3c; }
+.back { color: #0a4fbf; }
+.scenario, .place, .kit-row, .card, .dirbox, .sheet {
+  background: #fff;
+  border-radius: 0.9rem;
+  color: #1c1c1e;
+}
+.scenarios { gap: 0; background: #fff; border-radius: 0.9rem; overflow: hidden; box-shadow: 0 0 0 1px #e5e5ea; }
+.scenario { border-radius: 0; box-shadow: none; border-bottom: 1px solid #e5e5ea; }
+.scenario:last-child { border-bottom: 0; }
+.scenario small { display: none; }
+.place { box-shadow: 0 0 0 1px #e5e5ea; }
+.place-kind { color: #0a4fbf; }
+.primary { background: #0a4fbf; color: #fff; border-radius: 0.9rem; font-weight: 700; }
+.secondary, .ready { background: #fff; color: #0a4fbf; border-radius: 0.9rem; box-shadow: 0 0 0 1px #d1d1d6; font-weight: 650; }
+.chip { background: #fff; color: #1c1c1e; border-radius: 999px; box-shadow: 0 0 0 1px #d1d1d6; }
+.chip.is-on { background: #0a4fbf; color: #fff; box-shadow: none; }
+.num, .badge { background: #e8f0fc; color: #0a4fbf; }
+.map-bg { fill: #e7eef6; }
+.map-park { fill: #cfe3c8; }
+.map-road { stroke: #fff; }
+.map-label, .map-street { fill: #3a3a3c; }
+.map-you { fill: #1c1c1e; font-weight: 700; }
+.map-me { fill: #0a4fbf; stroke: #fff; stroke-width: 3; }
+.mark circle { fill: #0a4fbf; }
+.mark text { fill: #fff; }
+.kit-row { box-shadow: 0 0 0 1px #e5e5ea; }
+.kit-row.is-on { background: #eef5ff; }
+.kit-row em { color: #3a3a3c; }
+.tabs { background: rgba(255,255,255,0.96); border-top: 1px solid #d1d1d6; }
+.tab { color: #3a3a3c; }
+.tab.is-on { color: #0a4fbf; font-weight: 700; }
+.primary-note { font-weight: 700; }
