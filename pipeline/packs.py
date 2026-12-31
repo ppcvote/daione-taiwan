@@ -251,6 +251,9 @@ def build_packs() -> dict:
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
     if ASSETS.exists():
+        stale_packs = ASSETS / "packs"
+        if stale_packs.exists():
+            shutil.rmtree(stale_packs)
         shutil.copytree(DATA, ASSETS, dirs_exist_ok=True)
 
     summary = {
