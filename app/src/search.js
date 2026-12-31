@@ -11,6 +11,8 @@ export const TYPE_FILTERS = [
   ["aed", "AED"],
   ["hospitals", "醫院"],
   ["fire", "消防"],
+  ["supply", "配售站"],
+  ["water", "供水站"],
 ];
 
 const LAYER_SEARCH_TEXT = {
@@ -25,6 +27,9 @@ const LAYER_SEARCH_TEXT = {
   "nuclear-shelter": "核安收容處所 核安 核子事故",
   stations: "車站 臺鐵 高鐵",
   landmarks: "地標",
+  supply: "配售站 民生必需品 物資",
+  water: "供水站 緊急供水 取水 臨時供水",
+  gas: "加油站 中油",
 };
 
 export function tokenize(text) {
@@ -74,7 +79,7 @@ export function makeDocs(bundle, guides = []) {
   const docs = [];
   const layers = [
     "shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals",
-    "nuclear-assembly", "nuclear-shelter", "stations", "landmarks",
+    "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water", "gas",
   ];
   for (const key of layers) {
     for (const rec of bundle[key + ".json"]?.records || []) {
@@ -154,6 +159,9 @@ function typeIntent(qn) {
   if (/醫院|急救責任/.test(qn)) return "hospitals";
   if (/消防/.test(qn)) return "fire";
   if (/車站|火車站/.test(qn)) return "stations";
+  if (/配售/.test(qn)) return "supply";
+  if (/供水站|取水站|緊急供水/.test(qn)) return "water";
+  if (/加油站/.test(qn)) return "gas";
   return "";
 }
 

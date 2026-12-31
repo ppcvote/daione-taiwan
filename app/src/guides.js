@@ -305,6 +305,41 @@ export const GUIDES = [
       },
     ],
   },
+  {
+    id: "ration",
+    title: "民生必需品配售",
+    group: "物資",
+    sections: [
+      {
+        heading: "配售的意義",
+        quote: "本辦法所稱配售，指對國軍及其軍勤人員以外之一般國民及特定人員實施民生必需品之有價配售。",
+        source: "民生必需品短缺時期配給配售辦法",
+        page: "第 2 條",
+        url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=J0010049",
+      },
+      {
+        heading: "配售品項",
+        quote: "本辦法所稱民生必需品，指食米（以糙米為主）、食用油、食用鹽、嬰兒與較大嬰兒配方食品、液化石油氣及其他經民生必需品短缺時期配給配售準備計畫主管機關（以下簡稱主管機關）指定者。",
+        source: "民生必需品短缺時期配給配售辦法",
+        page: "第 2 條",
+        url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=J0010049",
+      },
+      {
+        heading: "如何配購",
+        quote: "各受配人按公告配售之時地，持有效身分證明文件及配售憑證紀錄表，至指定配售站，按規定品項數量計價配購，每人每月配購一次至三次。",
+        source: "民生必需品短缺時期配給配售辦法",
+        page: "第 10 條",
+        url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=J0010049",
+      },
+      {
+        heading: "實施時機",
+        quote: "實施時機：由主管機關依狀況報奉行政院核定後公告實施，解除時亦同。",
+        source: "民生必需品短缺時期配給配售辦法",
+        page: "第 10 條",
+        url: "https://law.moj.gov.tw/LawClass/LawAll.aspx?PCode=J0010049",
+      },
+    ],
+  },
 ];
 
 export const KIT_ITEMS = [

@@ -52,7 +52,9 @@ export async function shareJson(filename, data) {
   return "downloaded";
 }
 
-const COUNTY_LAYERS = ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks"];
+const COUNTY_LAYERS = ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water", "gas"];
+
+const HANDBOOK_KEEP = /配售|供水|停水|避難|警報|避難包|通訊|物資/;
 
 function sameCounty(recordCounty, county) {
   const a = String(recordCounty || "").replaceAll("臺", "台");
@@ -60,7 +62,7 @@ function sameCounty(recordCounty, county) {
   return a === b || a.startsWith(b) || b.startsWith(a);
 }
 
-export function buildCountyPayload(bundle, county) {
+export function buildCountyPayload(bundle, county, extras = {}) {
   const layers = {};
   for (const key of COUNTY_LAYERS) {
     const records = (bundle?.[key + ".json"]?.records || []).filter((rec) => sameCounty(rec.county || rec.c, county));
@@ -81,6 +83,18 @@ export function buildCountyPayload(bundle, county) {
   const countyFeature = (bundle?.["boundary-county.geojson"]?.features || []).find(
     (feat) => (feat.properties?.COUNTYNAME || feat.properties?.name) === county,
   );
+  const handbookPages = (bundle?.["handbook-pages.json"]?.pages || [])
+    .filter((page) => HANDBOOK_KEEP.test(page.text || "") || HANDBOOK_KEEP.test(page.title || ""))
+    .map((page) => ({
+      id: page.id,
+      title: page.title,
+      text: page.text,
+      page: page.page,
+      sourceTitle: page.sourceTitle,
+      agency: page.agency,
+      url: page.url,
+      verbatim: true,
+    }));
   return {
     county,
     dataVersion: bundle?.manifest?.version || "",
@@ -88,6 +102,11 @@ export function buildCountyPayload(bundle, county) {
     layers,
     boundary: countyFeature || null,
     sources: bundle?.["sources.json"] || {},
+    handbookPages,
+    guideCards: extras.guideCards || [],
+    alertCards: extras.alertCards || [],
+    supplyGaps: bundle?.manifest?.supplyGaps || [],
+    basemap: extras.basemap || null,
   };
 }
 
@@ -98,9 +117,14 @@ export function packToBundle(payload) {
       generatedAt: payload.generatedAt || "",
       staleAfterDays: 180,
       sideLoadedCounty: payload.county,
+      supplyGaps: payload.supplyGaps || [],
+      packBasemap: payload.basemap || null,
     },
     "sources.json": payload.sources || {},
     "boundary-county.geojson": { type: "FeatureCollection", features: payload.boundary ? [payload.boundary] : [] },
+    "handbook-pages.json": { pages: payload.handbookPages || [], count: (payload.handbookPages || []).length },
+    packGuides: payload.guideCards || [],
+    packAlerts: payload.alertCards || [],
   };
   for (const [key, records] of Object.entries(payload.layers || {})) {
     bundle[key + ".json"] = { layer: key, records: records || [] };

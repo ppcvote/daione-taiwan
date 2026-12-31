@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../public/data");
 function loadBundle() {
   const files = [
     "shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals",
-    "nuclear-assembly", "nuclear-shelter", "stations", "landmarks",
+    "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water",
   ];
   const bundle = { "handbook-pages.json": JSON.parse(readFileSync(join(root, "handbook-pages.json"), "utf8")) };
   for (const key of files) {
@@ -88,4 +88,10 @@ test("type chip limits results to hospitals", () => {
 test("避難所 and 防空洞 keep their facility types", () => {
   assert.equal(top("附近避難所")[0].layer, "shelters");
   assert.equal(top("防空洞")[0].layer, "airraid");
+});
+
+test("配售站 search stays on the official supply layer", () => {
+  const hits = top("配售站", 5);
+  assert.ok(hits.length > 0);
+  assert.equal(hits[0].layer, "supply");
 });

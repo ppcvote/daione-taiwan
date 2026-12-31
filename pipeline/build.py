@@ -1611,9 +1611,12 @@ def main() -> int:
         shutil.copytree(HANDBOOKS, assets / "handbooks")
     # rewrite manifest hash list including itself? keep manifest unsigned; app hashes files listed.
     from places import main as build_places
+    from supply import main as build_supply
 
     log("== official stations and landmarks ==")
     build_places()
+    log("== official supply, water, and gas ==")
+    build_supply()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     log(f"manifest {manifest_path}")
     log(f"total data bytes {manifest['totalDataBytes']}")

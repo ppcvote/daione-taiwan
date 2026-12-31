@@ -9,6 +9,7 @@ import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recor
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
+import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
 
 const TABS = [
   ["map", "地圖"],
@@ -30,6 +31,9 @@ const LAYERS = [
   ["nuclear-shelter", "核安收容", "#5b21b6"],
   ["stations", "車站", "#0f766e"],
   ["landmarks", "地標", "#334155"],
+  ["supply", "配售站", "#0e7490"],
+  ["water", "供水站", "#0369a1"],
+  ["gas", "中油加油站", "#a16207"],
 ];
 
 const DATA_FILES = [
@@ -45,6 +49,8 @@ const DATA_FILES = [
   "nuclear-shelter.json",
   "stations.json",
   "landmarks.json",
+  "supply.json",
+  "water.json",
   "epz-villages.geojson",
   "boundary-county.geojson",
   "boundary-town.geojson",
@@ -70,6 +76,8 @@ const MAP_FILES = [
   "nuclear-shelter.json",
   "stations.json",
   "landmarks.json",
+  "supply.json",
+  "water.json",
   "epz-villages.geojson",
   "boundary-county.geojson",
   "sources.json",
@@ -127,7 +135,7 @@ function expandRecord(rec, sources) {
 
 function expandBundle(bundle) {
   const sources = bundle["sources.json"] || {};
-  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks"]) {
+  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water", "gas"]) {
     const layer = bundle[key + ".json"];
     if (layer?.records) layer.records = layer.records.map((rec) => expandRecord(rec, sources));
   }
@@ -153,6 +161,32 @@ function daysSince(iso) {
   return (Date.now() - new Date(iso).getTime()) / 86400000;
 }
 
+function describeUpdate(before, after) {
+  if (!after?.version) return "";
+  if (!before?.version) return `已下載資料 ${after.version}。`;
+  const parts = [`資料版本 ${before.version} → ${after.version}`];
+  const keys = new Set([...Object.keys(before.layers || {}), ...Object.keys(after.layers || {})]);
+  let changed = 0;
+  for (const key of keys) {
+    const prev = before.layers?.[key]?.count;
+    const next = after.layers?.[key]?.count;
+    if (prev !== next) {
+      const label = LAYERS.find(([id]) => id === key)?.[1] || key;
+      parts.push(`${label} ${prev ?? 0} → ${next ?? 0}`);
+      changed += 1;
+    }
+  }
+  if (!changed && before.version === after.version) parts.push("各圖層筆數沒有變化");
+  return parts.join("；");
+}
+
+function formatWhen(value) {
+  if (!value) return "尚未下載";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-TW", { hour12: false });
+}
+
 function locateMessage(err) {
   if (!err) return "無法取得定位。請改用手動選擇縣市，或在地圖上選點。";
   if (err.code === 1) return "定位權限被拒絕。定位只在這支手機使用，不會上傳。請改用手動位置或地圖選點。";
@@ -164,6 +198,11 @@ function locateMessage(err) {
 export function App() {
   const [tab, setTab] = useState(route());
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "system");
+  const [largeText, setLargeText] = useState(localStorage.getItem("large-text") === "1");
+  const [highContrast, setHighContrast] = useState(localStorage.getItem("high-contrast") === "1");
+  const [easyMode, setEasyMode] = useState(localStorage.getItem("easy-mode") === "1");
+  const [updateDiff, setUpdateDiff] = useState("");
+  const [readyInfo, setReadyInfo] = useState(null);
   const [ready, setReady] = useState(false);
   const [manifest, setManifest] = useState(null);
   const [data, setData] = useState(null);
@@ -228,6 +267,9 @@ export function App() {
     "nuclear-shelter": false,
     stations: false,
     landmarks: false,
+    supply: false,
+    water: false,
+    gas: false,
     epz: false,
     fault: false,
     debris: false,
@@ -240,6 +282,7 @@ export function App() {
   useEffect(() => {
     const onHash = () => setTab(route());
     addEventListener("hashchange", onHash);
+    if (localStorage.getItem("easy-mode") === "1" && !location.hash) location.hash = "#/home";
     const onOnline = () => setOnline(navigator.onLine);
     addEventListener("online", onOnline);
     addEventListener("offline", onOnline);
@@ -261,6 +304,14 @@ export function App() {
     else document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-large", largeText);
+    document.documentElement.toggleAttribute("data-contrast", highContrast);
+    localStorage.setItem("large-text", largeText ? "1" : "0");
+    localStorage.setItem("high-contrast", highContrast ? "1" : "0");
+    localStorage.setItem("easy-mode", easyMode ? "1" : "0");
+  }, [largeText, highContrast, easyMode]);
 
   function scheduleIndex(bundle) {
     const docs = makeDocs(bundle, [...GUIDES, ...QUICK_CARDS.map((card) => ({
@@ -367,15 +418,14 @@ export function App() {
       }
       detectDataRoot().then((root) => { dataRootRef.current = root; }).catch(() => {});
       detectHandbookRoot().then(setHandbookRoot).catch(() => {});
-      navigator.storage?.estimate?.().then((e) => {
-        if (!e) return;
-        const used = ((e.usage || 0) / 1048576).toFixed(1);
-        const quota = ((e.quota || 0) / 1048576).toFixed(0);
-        setEstimate(`已用約 ${used} MB，可用額度約 ${quota} MB`);
-      });
+      refreshEstimate();
     })().catch((err) => setError(String(err)));
     return () => workerRef.current?.terminate();
   }, []);
+
+  useEffect(() => {
+    if (tab === "ready" || tab === "more") refreshEstimate().catch(() => {});
+  }, [tab, ready]);
 
   useEffect(() => {
     pickModeRef.current = pickMode;
@@ -385,8 +435,38 @@ export function App() {
     hereRef.current = here;
   }, [here]);
 
+  async function refreshEstimate() {
+    const estimated = await navigator.storage?.estimate?.();
+    let usedBytes = estimated?.usage || 0;
+    if (usedBytes < 2_000_000) {
+      let cached = 0;
+      for (const key of await caches.keys()) {
+        const cache = await caches.open(key);
+        for (const req of await cache.keys()) {
+          const hit = await cache.match(req);
+          if (hit) cached += (await hit.blob()).size;
+        }
+      }
+      if (cached > usedBytes) usedBytes = cached;
+    }
+    const used = (usedBytes / 1048576).toFixed(1);
+    const quota = ((estimated?.quota || 0) / 1048576).toFixed(0);
+    setEstimate(estimated ? `已用約 ${used} MB，可用額度約 ${quota} MB` : `已用約 ${used} MB`);
+  }
+
+  async function requestPersist() {
+    if (!navigator.storage?.persist) {
+      setPersistState("這個瀏覽器不提供持久保存");
+      return;
+    }
+    const ok = await navigator.storage.persist();
+    setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
+  }
+
   async function downloadAll() {
     setError("");
+    setUpdateDiff("");
+    const before = dataRef.current?.manifest || manifest;
     setProgress({ done: 0, total: DATA_FILES.length, label: "讀取清單" });
     try {
       const cache = await caches.open("offline-prep-data");
@@ -432,9 +512,15 @@ export function App() {
       if (previousRest["fault-zones.geojson"] && !loaded["fault-zones.geojson"]) {
         loaded["fault-zones.geojson"] = previousRest["fault-zones.geojson"];
       }
+      if (previousRest["gas.json"] && !loaded["gas.json"]) {
+        loaded["gas.json"] = previousRest["gas.json"];
+      }
+      localStorage.setItem("offline-prep-updated-at", new Date().toISOString());
+      setUpdateDiff(describeUpdate(before, man));
       await saveSplitBundle(loaded);
       await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
       localStorage.setItem("offline-prep-has-data", "1");
+      await refreshEstimate();
       setProgress(null);
     } catch (err) {
       setProgress(null);
@@ -819,6 +905,33 @@ export function App() {
     if (meta?.maxzoom) map.setMaxZoom(Math.max(16, meta.maxzoom + 1));
   }
 
+  async function downloadGas() {
+    setError("");
+    try {
+      const cache = await caches.open("offline-prep-data");
+      const dataRoot = dataRootRef.current || await detectDataRoot();
+      const res = await fetchDataFile(dataRoot, "gas.json");
+      if (!res.ok) throw new Error("無法下載中油加油站資料");
+      const buf = await res.arrayBuffer();
+      const expected = (manifest?.files || []).find((f) => f.path === "gas.json");
+      if (expected) {
+        const hex = await sha256Hex(buf);
+        if (hex !== expected.sha256) throw new Error("中油加油站資料雜湊不符");
+      }
+      await cache.put(dataRoot + "gas.json", new Response(buf, { headers: { "Content-Type": "application/json" } }));
+      const parsed = JSON.parse(new TextDecoder().decode(buf));
+      const next = expandBundle({ ...(dataRef.current || data || {}), "gas.json": parsed });
+      dataRef.current = next;
+      setData(next);
+      const rest = (await idbGet("bundle-rest")) || {};
+      rest["gas.json"] = parsed;
+      await idbSet("bundle-rest", rest);
+      scheduleIndex(next);
+    } catch (err) {
+      setError(err.message || String(err));
+    }
+  }
+
   async function downloadFaults() {
     setError("");
     try {
@@ -876,7 +989,8 @@ export function App() {
 
   const nearGroups = useMemo(() => {
     if (!here || !data) return [];
-    const kinds = [...NEAR_KINDS, ["hospitals", "急救責任醫院"]];
+    const kinds = [...NEAR_KINDS, ["hospitals", "急救責任醫院"], ["supply", "配售站"], ["water", "供水站"]];
+    if (data["gas.json"]?.records?.length) kinds.push(["gas", "中油加油站"]);
     const epzHit = (data["epz-villages.geojson"]?.features || []).some((feat) => geometryContains(feat.geometry, here.lon, here.lat));
     const nuclearNear = nearest(data["nuclear-assembly.json"]?.records || [], here.lat, here.lon, 1)[0];
     if (epzHit || (nuclearNear && nuclearNear.meters <= 20000)) {
@@ -934,11 +1048,72 @@ export function App() {
       setShareStatus("請先下載資料，並選擇縣市。");
       return;
     }
-    const payload = buildCountyPayload(data, county);
+    const packInfo = manifest?.basemap?.counties?.find?.((item) => item.county === county)
+      || (manifest?.basemap?.packs || []).find((item) => item.county === county || item.name === county);
+    let basemap = null;
+    if (packInfo?.path && packInfo?.sha256) {
+      const cache = await caches.open("offline-prep-data");
+      const root = dataRootRef.current || await detectDataRoot();
+      const hit = await cache.match(root + packInfo.path);
+      if (hit) basemap = { path: packInfo.path, sha256: packInfo.sha256, bytes: packInfo.bytes || 0, county };
+    }
+    const payload = buildCountyPayload(data, county, {
+      guideCards: QUICK_CARDS.map((card) => ({ id: card.id, title: card.title, note: card.note || "", steps: card.steps })),
+      alertCards: ALERT_CARDS.map((card) => ({ id: card.id, title: card.title, note: card.note || "", sections: card.sections })),
+      basemap,
+    });
     const pack = await wrapPack("county", payload, { county });
     const result = await shareJson(`offline-prep-${county}.json`, pack);
     const count = Object.values(payload.layers).reduce((sum, rows) => sum + rows.length, 0);
-    setShareStatus(result === "cancelled" ? "已取消分享。" : `已匯出 ${county} 縣市包，共 ${count} 筆，含 SHA-256。可用 AirDrop 或鄰近分享傳到另一支手機。`);
+    if (basemap && result !== "cancelled") {
+      const cache = await caches.open("offline-prep-data");
+      const root = dataRootRef.current || await detectDataRoot();
+      const hit = await cache.match(root + basemap.path);
+      if (hit) {
+        const blob = await hit.blob();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `${county}-basemap.pmtiles`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+      }
+    }
+    const baseNote = basemap ? "已附上本縣市底圖雜湊，並另存底圖檔；另一支手機匯入時會核對雜湊。" : "這次沒有附底圖。若要側載底圖，請先在地圖下載該縣市底圖再匯出。";
+    setShareStatus(result === "cancelled" ? "已取消分享。" : `已匯出 ${county} 縣市包，共 ${count} 筆，含手冊摘錄、指引卡與 SHA-256。${baseNote}`);
+  }
+
+  async function importBasemapFile(file) {
+    setShareStatus("");
+    try {
+      const pack = await idbGet("county-pack");
+      const expected = pack?.payload?.basemap;
+      if (!expected?.sha256) throw new Error("請先匯入含底圖雜湊的縣市包。");
+      const buf = await file.arrayBuffer();
+      const hex = await sha256Hex(buf);
+      if (hex !== expected.sha256) throw new Error("底圖雜湊不符，未匯入。");
+      const cache = await caches.open("offline-prep-data");
+      const root = dataRootRef.current || await detectDataRoot();
+      await cache.put(root + expected.path, new Response(buf, { headers: { "Content-Type": "application/octet-stream" } }));
+      setShareStatus(`已核對並保存 ${expected.county || ""} 底圖。`);
+    } catch (err) {
+      setShareStatus(err.message || String(err));
+    }
+  }
+
+  function printAreaSheet() {
+    if (!here) {
+      setShareStatus("請先定位或手動選擇位置，才能產生附近地點的一頁紙。");
+      location.hash = "#/near";
+      return;
+    }
+    const html = sheetHtml({
+      here,
+      groups: nearbyForSheet(data, here, 5),
+      family,
+      generatedAt: new Date().toLocaleString("zh-TW", { hour12: false }),
+      version: manifest?.version || "",
+    });
+    openPrintSheet(html);
   }
 
   async function importShareFile(file) {
@@ -1000,7 +1175,7 @@ export function App() {
           <span class="muted" style="color:inherit" role="status">{online ? "連線中" : "離線模式"}{manifest?.version ? ` · 資料 ${manifest.version}` : ""}</span>
         </div>
       </header>
-      <div class={"banner" + (mapMode ? " compact" : "")} role="note">
+      <div class={"banner" + (mapMode || tab === "home" ? " compact" : "")} role="note">
         本服務供防災準備參考，不能取代官方警報與指示。遇緊急狀況請依警報聲、國家級警報與現場引導行動。
         {stale ? " 資料可能過時，請以現場標示與官方公告為準。" : ""}
       </div>
@@ -1036,6 +1211,8 @@ export function App() {
                 <p class="muted layer-note">核安計畫區由公告村里名單套疊村里界產生。公告 111-02-10，114-07-16 檢討後範圍不變。</p>
                 <p class="muted layer-note">斷層敏感區是公告範圍，不是斷層線。未下載時請到「更多」下載。</p>
                 {layerOn.fault && !data?.["fault-zones.geojson"] ? <button onClick={downloadFaults}>下載選用的斷層敏感區圖層</button> : null}
+                {layerOn.gas && !data?.["gas.json"] ? <button onClick={downloadGas}>下載選用的中油加油站</button> : null}
+                <p class="muted layer-note">配售站與供水站只含本次取得的官方清冊。沒有座標的站點不會出現在地圖上。供水站狀態以官方公告為準。</p>
                 {LAYERS.map(([key, label]) => (
                   <label key={key}>
                     <input
@@ -1146,6 +1323,35 @@ export function App() {
               {here ? ` 目前位置：${here.label}。` : ""}
             </p>
           </section>
+        ) : null}
+
+        {tab === "home" ? (
+          <EasyHome
+            onNear={() => { setNearType("shelters"); location.hash = "#/near"; }}
+            onGuide={() => { location.hash = "#/guide"; }}
+            onKit={() => {
+              location.hash = "#/guide";
+              setTimeout(() => document.getElementById("kit-checklist")?.scrollIntoView({ block: "start" }), 60);
+            }}
+            onFamily={() => { location.hash = "#/more"; }}
+            onReady={() => { location.hash = "#/ready"; }}
+          />
+        ) : null}
+
+        {tab === "ready" ? (
+          <ReadyPanel
+            ready={ready}
+            manifest={manifest}
+            family={family}
+            persistState={persistState}
+            estimate={estimate}
+            county={hereCounty || manualCounty}
+            updateDiff={updateDiff}
+            onUpdate={downloadAll}
+            onPrint={printAreaSheet}
+            onPersist={requestPersist}
+            progress={progress}
+          />
         ) : null}
 
         {ready && tab === "search" ? (
@@ -1287,10 +1493,22 @@ export function App() {
             theme={theme}
             setTheme={setTheme}
             persistState={persistState}
+            estimate={estimate}
             installEvent={installEvent}
             onDownload={downloadAll}
             onDownloadFaults={downloadFaults}
             faultReady={!!data?.["fault-zones.geojson"]}
+            onDownloadGas={downloadGas}
+            gasReady={!!data?.["gas.json"]}
+            largeText={largeText}
+            setLargeText={setLargeText}
+            highContrast={highContrast}
+            setHighContrast={setHighContrast}
+            easyMode={easyMode}
+            setEasyMode={setEasyMode}
+            onPrint={printAreaSheet}
+            onImportBasemap={importBasemapFile}
+            updateDiff={updateDiff}
             ready={ready}
             counties={counties}
             defaultCounty={hereCounty || manualCounty}
@@ -1359,6 +1577,8 @@ function PlaceMeta({ place }) {
       {place.capacity ? `容量 ${place.capacity}。` : ""}
       {place.hazards && place.hazards !== place.grade ? `適用：${place.hazards}。` : ""}
       {place.phone ? `電話 ${place.phone}。` : ""}
+      {place.grade ? `${place.grade}。` : ""}
+      {place.coordQuality && place.coordQuality !== "ok" ? "這筆沒有可上圖的官方座標，只供搜尋。" : ""}
       {place.coordQuality === "fixed_swapped" ? "座標欄位曾互換，已依臺灣範圍改正。" : ""}
       來源：{src.agency || "見資料清單"}；資料集 {src.datasetId || place.sourceId}；下載日 {src.retrievedAt || "見清單"}；{src.license || ""}
     </p>
@@ -1484,7 +1704,7 @@ function KitChecklist({ items, onChange, reminders }) {
   }
 
   return (
-    <article class="card kit">
+    <article class="card kit" id="kit-checklist">
       <h2>避難包待辦清單</h2>
       <p class="muted">預設項目文字取自《全民國防應變手冊》第 8–9 頁。勾選、數量與效期只存在這支手機。</p>
       <div class="progress" aria-hidden="true"><span style={{ width: `${progress.pct}%` }} /></div>
@@ -1570,8 +1790,85 @@ function KitChecklist({ items, onChange, reminders }) {
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, installEvent, onDownload, onDownloadFaults, faultReady, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
-  const [estimate, setEstimate] = useState("");
+function EasyHome({ onNear, onGuide, onKit, onFamily, onReady }) {
+  return (
+    <section class="easy-home">
+      <h2>要做什麼</h2>
+      <button class="primary" onClick={onNear}>附近避難</button>
+      <button class="primary" onClick={onGuide}>指引</button>
+      <button class="primary" onClick={onKit}>避難包</button>
+      <button class="primary" onClick={onFamily}>家庭卡</button>
+      <button onClick={onReady}>離線準備檢查</button>
+    </section>
+  );
+}
+
+function ReadyPanel({ ready, manifest, family, persistState, estimate, county, updateDiff, onUpdate, onPrint, onPersist, progress }) {
+  const [checks, setChecks] = useState(null);
+  useEffect(() => {
+    let cancel = false;
+    (async () => {
+      const cache = await caches.open("offline-prep-data");
+      const root = await detectDataRoot();
+      const handbookRoot = await detectHandbookRoot();
+      const books = manifest?.handbooks || [];
+      let handbookOk = books.length > 0;
+      for (const book of books) {
+        const hit = await cache.match(handbookRoot + (book.file || ""));
+        if (!hit) handbookOk = false;
+      }
+      const pack = (manifest?.basemap?.counties || []).find((item) => item.county === county);
+      const baseHit = pack ? await cache.match(root + pack.path) : null;
+      const familyOk = Object.values(family || {}).some((value) => String(value || "").trim());
+      if (!cancel) {
+        setChecks({
+          core: !!ready && !!manifest?.version,
+          basemap: !!baseHit,
+          handbook: handbookOk,
+          family: familyOk,
+          persist: persistState === "已持久保存",
+        });
+      }
+    })().catch(() => {});
+    return () => { cancel = true; };
+  }, [ready, manifest, family, persistState, county]);
+  const updated = localStorage.getItem("offline-prep-updated-at") || manifest?.generatedAt || "尚未下載";
+  const rows = [
+    ["core", "核心資料"],
+    ["basemap", county ? `本縣市底圖（${county}）` : "本縣市底圖"],
+    ["handbook", "手冊"],
+    ["family", "家庭卡"],
+    ["persist", "持久保存"],
+  ];
+  return (
+    <section class="card stack">
+      <h2>離線準備</h2>
+      <ul class="ready-list">
+        {rows.map(([key, label]) => (
+          <li key={key}>{checks?.[key] ? "✓" : "–"} {label}</li>
+        ))}
+      </ul>
+      <p>儲存用量：{estimate || "尚未估算"}</p>
+      <p>上次更新：{formatWhen(updated)}</p>
+      <p>資料版本：{manifest?.version || "尚未下載"}</p>
+      {manifest?.generatedAt ? <p>資料產生時間：{formatWhen(manifest.generatedAt)}</p> : null}
+      <button class="primary" onClick={onUpdate} disabled={!!progress}>更新資料</button>
+      {persistState === "已持久保存" ? null : <button onClick={onPersist}>請求持久保存</button>}
+      {progress ? <p>正在更新 {progress.label}（{progress.done}/{progress.total}）</p> : null}
+      {updateDiff ? <p role="status">{updateDiff}</p> : null}
+      <button onClick={onPrint}>產生並列印附近一頁紙</button>
+      <p class="muted">一頁紙在這支手機產生，列出附近避難、防空、AED、醫院、家庭卡與警報說明。</p>
+      {manifest?.supplyGaps?.length ? (
+        <details>
+          <summary>尚未收錄的官方清冊（{manifest.supplyGaps.length}）</summary>
+          <ul>{manifest.supplyGaps.map((gap) => <li key={gap.county + gap.topic}>{gap.county} {gap.topic}：{gap.reason}</li>)}</ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownload, onDownloadFaults, faultReady, onDownloadGas, gasReady, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
@@ -1579,15 +1876,6 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
   useEffect(() => {
     if (!packCounty && defaultCounty) setPackCounty(defaultCounty);
   }, [defaultCounty, packCounty]);
-  useEffect(() => {
-    navigator.storage?.estimate?.().then((e) => {
-      if (!e) return;
-      const used = ((e.usage || 0) / 1048576).toFixed(1);
-      const quota = ((e.quota || 0) / 1048576).toFixed(0);
-      setEstimate(`已用約 ${used} MB，可用額度約 ${quota} MB`);
-    });
-  }, [ready]);
-
   async function removeOffline() {
     const savedFamily = keepFamily ? await idbGet("family") : null;
     await idbClear();
@@ -1647,6 +1935,11 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
           </select>
         </label>
         <button class="primary" onClick={() => onExportCounty(packCounty)} disabled={!ready || !packCounty}>匯出並分享此縣市包</button>
+        <label class="btn">
+          匯入縣市包所附底圖
+          <input type="file" accept=".pmtiles,application/octet-stream" hidden onChange={(e) => e.target.files?.[0] && onImportBasemap(e.target.files[0])} />
+        </label>
+        <p class="muted">縣市包會帶上手冊逐字摘錄、指引卡與警報說明。若匯出前已下載該縣市底圖，包內會記下底圖雜湊，底圖檔需另外傳送。</p>
       </article>
 
       <article class="card stack no-print">
@@ -1657,16 +1950,21 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
         <p>{estimate}</p>
         <p>儲存狀態：{persistState}</p>
         {manifest ? <p>核心資料約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
-        {manifest?.optionalDataBytes ? <p>選用圖層約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區。這是範圍，不是斷層線。</p> : null}
+        {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區與中油加油站。斷層圖層是範圍，不是斷層線。</p> : null}
         {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方門牌比對座標，其餘保留地址供搜尋。</p> : null}
         {manifest?.epz ? <p>核安計畫區村里 {manifest.epz.count || 0} 個，由公告名單套疊村里界產生。</p> : null}
         {manifest?.basemap ? (
           <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。</p>
         ) : null}
-        <button class="primary" onClick={onDownload}>重新下載並核對雜湊</button>
+        <button class="primary" onClick={onDownload}>更新資料</button>
+        {updateDiff ? <p role="status">{updateDiff}</p> : null}
+        <button onClick={() => { location.hash = "#/ready"; }}>打開離線準備檢查</button>
+        <button onClick={onPrint}>產生並列印附近一頁紙</button>
         {manifest?.optionalFiles?.length ? (
           <button onClick={onDownloadFaults}>{faultReady ? "已保存斷層敏感區圖層" : "下載選用的斷層敏感區圖層"}</button>
         ) : null}
+        <button onClick={onDownloadGas}>{gasReady ? "已保存中油加油站" : "下載選用的中油加油站"}</button>
+        <p class="muted">中油加油站只含官方開放資料裡的自營站與加盟站，不是全部品牌。</p>
         {installEvent ? <button onClick={() => installEvent.prompt()}>安裝到手機</button> : null}
         <p>iPhone 請用 Safari 的分享選單「加入主畫面」。</p>
         <label class="field">
@@ -1677,6 +1975,9 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
             <option value="dark">深色</option>
           </select>
         </label>
+        <label class="row"><input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} /> 大字</label>
+        <label class="row"><input type="checkbox" checked={highContrast} onChange={(e) => setHighContrast(e.target.checked)} /> 高對比</label>
+        <label class="row"><input type="checkbox" checked={easyMode} onChange={(e) => { setEasyMode(e.target.checked); if (e.target.checked) location.hash = "#/home"; }} /> 簡易首頁</label>
       </article>
 
       <article class="card stack no-print" id="remove-offline">
@@ -1720,6 +2021,14 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
         <p>淹水潛勢僅供防災整備，不得作為土地使用管制依據。</p>
         {manifest?.basemap ? (
           <p>離線道路與地名底圖：{manifest.basemap.agency}，{manifest.basemap.title}，資料集 {manifest.basemap.datasetId}，{manifest.basemap.license}。由官方 MBTiles 裁切，未使用 WMTS。</p>
+        ) : null}
+        {manifest?.supplyGaps?.length ? (
+          <div>
+            <h3>配售、供水與加油站的資料缺口</h3>
+            <ul>
+              {manifest.supplyGaps.map((gap) => <li key={gap.county + gap.topic}>{gap.county} {gap.topic}：{gap.reason}</li>)}
+            </ul>
+          </div>
         ) : null}
         {manifest?.airRaidGaps?.length ? (
           <div>

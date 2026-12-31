@@ -294,6 +294,29 @@ header.appbar .row { align-items: flex-start; }
 header.appbar .muted { text-align: right; }
 .progress { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent); }
+:root[data-large] { font-size: 132%; }
+:root[data-contrast] {
+  --bg: #ffffff;
+  --ink: #000000;
+  --muted: #111111;
+  --card: #ffffff;
+  --line: #000000;
+  --accent: #003d2b;
+  --accent-ink: #ffffff;
+  --warn: #000000;
+  --warn-bg: #fff4cc;
+  --danger: #7a0000;
+  --nav: #000000;
+  --nav-ink: #ffffff;
+  --focus: #0000ee;
+}
+.easy-home { display: grid; gap: 0.5rem; }
+.easy-home button { min-height: 58px; font-size: 1.3rem; font-weight: 700; }
+h2, h3 { overflow-wrap: anywhere; }
+.ready-list { list-style: none; padding: 0; margin: 0; }
+.ready-list li { min-height: 44px; display: flex; align-items: center; font-size: 1.15rem; }
+details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+#kit-checklist { scroll-margin-top: 4.8rem; }
 @media print {
   header, nav, .banner, .no-print { display: none !important; }
   main { padding: 0; }
