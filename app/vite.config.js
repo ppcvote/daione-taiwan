@@ -1,12 +1,49 @@
+import { appendFileSync, writeFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import preact from "@preact/preset-vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { APP_VERSION } from "./src/version.js";
+
+function reloadClientsOnActivate() {
+  return {
+    name: "reload-clients-on-activate",
+    closeBundle: {
+      order: "post",
+      handler() {
+      // Runs after VitePWA writes sw.js. Old prompt-mode pages never listen
+      // for controllerchange, so the new worker reloads open windows itself.
+      // IndexedDB and the offline-prep-data cache are left untouched.
+      appendFileSync(
+        new URL("./dist/sw.js", import.meta.url),
+        `
+self.addEventListener("install",()=>{self.skipWaiting()});
+self.addEventListener("activate",(event)=>{event.waitUntil(self.clients.claim().then(()=>{setTimeout(()=>{self.clients.matchAll({type:"window",includeUncontrolled:true}).then((windows)=>{windows.forEach((client)=>{client.navigate(client.url).catch(()=>{});});});},0);}));});
+`,
+      );
+      },
+    },
+  };
+}
+
+function writeVersionFile() {
+  return {
+    name: "write-version-json",
+    closeBundle() {
+      writeFileSync(
+        new URL("./dist/version.json", import.meta.url),
+        `${JSON.stringify({ version: APP_VERSION }, null, 2)}\n`,
+      );
+    },
+  };
+}
 
 export default defineConfig({
   plugins: [
     preact(),
+    writeVersionFile(),
     VitePWA({
-      registerType: "prompt",
+      registerType: "autoUpdate",
+      injectRegister: false,
       includeAssets: ["icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"],
       manifest: {
         name: "DaiOne",
@@ -25,12 +62,30 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
         clientsClaim: true,
+        cleanupOutdatedCaches: true,
         navigateFallback: "index.html",
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest,txt,md}"],
-        globIgnores: ["**/data/**", "**/handbooks/**", "**/__cursor/**"],
+        globIgnores: [
+          "**/data/**",
+          "**/handbooks/**",
+          "**/__cursor/**",
+          "**/version.json",
+          "**/service-worker.js",
+          "**/serviceworker.js",
+        ],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.endsWith("/version.json"),
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "daione-version",
+              networkTimeoutSeconds: 3,
+              expiration: { maxEntries: 2 },
+            },
+          },
           {
             urlPattern: ({ url }) =>
               url.pathname.includes("/data/") ||
@@ -46,6 +101,7 @@ export default defineConfig({
         ],
       },
     }),
+    reloadClientsOnActivate(),
   ],
   build: {
     target: "es2018",

@@ -19,6 +19,7 @@ import { clusterImage, ensureMarkerImages } from "./markers.js";
 import { walkLine } from "./walk.js";
 import { NEED_GROUPS, SCENARIOS, SECONDARY_PLACES, scenarioById, scenarioCard, scenarioSteps } from "./scenarios.js";
 import { reviewLabel } from "./review.js";
+import { APP_VERSION } from "./version.js";
 
 const TABS = [
   ["home", "首頁", "home"],
@@ -2711,7 +2712,9 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
 
       <article class="card stack no-print">
         <h2>資料與安裝</h2>
+        <p>App 版本：{APP_VERSION}</p>
         <p>資料版本：{manifest?.version || "尚未下載"}</p>
+        <p class="muted">更新程式不會刪除已下載的離線資料與避難包清單。</p>
         <p>產生時間：{manifest?.generatedAt || "—"}</p>
         {manifest?.generatedAt ? <p>資料已產出 {Math.floor(daysSince(manifest.generatedAt))} 天。{daysSince(manifest.generatedAt) > (manifest.staleAfterDays || 180) ? "已超過建議更新期限，請以官方最新公告為準。" : "尚未超過 180 天的建議更新期限。"}</p> : null}
         <p>{estimate}</p>
