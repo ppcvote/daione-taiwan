@@ -1,0 +1,46 @@
+name: 現場查核
+description: 回報公共設施的現場觀察，不寫入官方圖層
+title: "[現場查核] "
+labels: ["field-verification"]
+body:
+  - type: markdown
+    attributes:
+      value: 只查公共設施。不要拍攝私人住宅，不要記錄個人資料，也不要回報軍事或敏感設施細節。查核結果若採用，會放在獨立圖層，不改官方座標。
+  - type: input
+    id: place
+    attributes:
+      label: 公共設施名稱與縣市
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 類型
+      options:
+        - 避難收容處所
+        - 防空避難標示
+        - AED
+        - 其他公共設施
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: 查看日期
+      placeholder: YYYY-MM-DD
+    validations:
+      required: true
+  - type: textarea
+    id: observation
+    attributes:
+      label: 現場看到什麼
+      description: 例如標示是否看得到、入口是否公開。不要寫私人資訊。
+    validations:
+      required: true
+  - type: textarea
+    id: official
+    attributes:
+      label: 對應的官方名稱或資料來源
+      description: 若對不到官方紀錄，請直接寫對不到。
+    validations:
+      required: true

@@ -1,6 +1,6 @@
 # 參與方式
 
-DaiOne 準備公開，但公開前仍以私人儲存庫維護。歡迎先在本庫討論翻譯、內容審閱、現場查核與資料缺口。
+歡迎在本庫討論翻譯、內容審閱、現場查核與資料缺口。請先讀 [RED-LINES.md](RED-LINES.md)。安全性問題不要開公開議題，見 [SECURITY.md](SECURITY.md)。
 
 本服務不能取代官方警報與指示。
 
@@ -65,21 +65,7 @@ DaiOne 準備公開，但公開前仍以私人儲存庫維護。歡迎先在本�
 
 ```bash
 python3 pipeline/build.py
-python3 - <<'PY'
-import hashlib, json
-from pathlib import Path
-root = Path("app/public/data")
-manifest = json.loads((root / "manifest.json").read_text())
-bad = []
-for item in manifest.get("packFiles") or []:
-    path = root / item["path"]
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != item["sha256"]:
-        bad.append(item["path"])
-print("mismatch", len(bad))
-for path in bad:
-    print(path)
-PY
+python3 pipeline/verify_packs.py
 ```
 
 壓縮包使用固定 gzip 時間戳，方便比對。原始未壓縮 JSON 仍會產生，供評估腳本與人工核對。App 下載的是 `packs/` 裡的 gzip 檔。

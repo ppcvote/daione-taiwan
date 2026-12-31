@@ -1,0 +1,46 @@
+name: 資料缺口
+description: 回報缺少的官方清冊或無法下載的公開資料
+title: "[資料缺口] "
+labels: ["data-gap"]
+body:
+  - type: markdown
+    attributes:
+      value: 只接受官方公開來源。不要用非官方點位補缺口，也不要附上個人資料。
+  - type: input
+    id: county
+    attributes:
+      label: 縣市
+    validations:
+      required: true
+  - type: input
+    id: topic
+    attributes:
+      label: 主題
+      placeholder: 例如防空避難、避難收容、AED
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: 官方頁面或資料集網址
+    validations:
+      required: true
+  - type: input
+    id: retrieved
+    attributes:
+      label: 你查看的日期
+      placeholder: YYYY-MM-DD
+    validations:
+      required: true
+  - type: textarea
+    id: license
+    attributes:
+      label: 授權是否為政府資料開放授權條款第 1 版
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: 目前缺什麼、下載時看到什麼
+    validations:
+      required: true

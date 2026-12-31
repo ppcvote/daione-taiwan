@@ -1,0 +1,43 @@
+name: 翻譯
+description: 提議或審閱介面翻譯
+title: "[翻譯] "
+labels: ["translation"]
+body:
+  - type: markdown
+    attributes:
+      value: 原文是繁體中文，字串在 app/src/i18n/zh-TW.json。未審閱的譯文不會放進 App。官方原文與警報名稱不要改成另一套步驟。
+  - type: dropdown
+    id: locale
+    attributes:
+      label: 語言
+      options:
+        - en 英文
+        - vi 越南文
+        - id 印尼文
+        - th 泰文
+        - tl 菲律賓文
+        - nan 台語
+        - hak 客語
+        - formosan 原住民族語
+    validations:
+      required: true
+  - type: input
+    id: script
+    attributes:
+      label: 書寫系統
+      description: 台語、客語與原住民族語請註明。其他語言可填該語言的通用寫法。
+    validations:
+      required: true
+  - type: textarea
+    id: keys
+    attributes:
+      label: 要翻譯或修正的鍵名
+    validations:
+      required: true
+  - type: textarea
+    id: review
+    attributes:
+      label: 審閱狀態
+      description: 誰審閱過、還缺什麼。沒有審閱者時請直接寫尚未審閱。
+    validations:
+      required: true

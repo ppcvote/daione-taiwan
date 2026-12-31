@@ -1,0 +1,23 @@
+name: pipeline-hash
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin poppler-utils
+      - name: Install Python packages
+        run: pip install numpy shapely pyproj
+      - name: Build official data
+        run: python3 pipeline/build.py
+      - name: Verify pack hashes
+        run: python3 pipeline/verify_packs.py

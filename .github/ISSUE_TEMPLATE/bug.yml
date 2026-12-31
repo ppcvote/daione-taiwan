@@ -1,0 +1,42 @@
+name: 問題回報
+description: 回報畫面、離線下載或搜尋的錯誤
+title: "[問題] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 不要附上真實家庭緊急卡、電話或住址。安全性問題請改走私人回報，見 SECURITY.md。
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生什麼事
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 裝置與瀏覽器
+    validations:
+      required: true
+  - type: dropdown
+    id: offline
+    attributes:
+      label: 當時是否離線
+      options:
+        - 離線
+        - 連線中
+        - 下載到一半
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你原本預期看到什麼
+    validations:
+      required: true

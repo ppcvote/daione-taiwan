@@ -1,0 +1,33 @@
+name: 內容審閱
+description: 核對指引、警報說明或避難包文字與官方原文
+title: "[內容審閱] "
+labels: ["content-review"]
+body:
+  - type: markdown
+    attributes:
+      value: 沒有官方出處的步驟不要加入。本服務不能取代官方警報與指示。
+  - type: input
+    id: location
+    attributes:
+      label: 檔案與段落
+      placeholder: 例如 app/src/cards.js 的空襲卡
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: 目前文字
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: 官方出處、頁碼或網址
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建議怎麼改，以及為什麼原句不夠清楚
+    validations:
+      required: true
