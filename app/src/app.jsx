@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import maplibregl from "maplibre-gl";
 import { GUIDES } from "./guides.js";
+import { ALERT_CARDS, QUICK_CARDS } from "./cards.js";
 import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
-import { buildIndex, searchIndex } from "./search.js";
+import { TYPE_FILTERS, buildIndex, makeDocs, searchIndex, searchNote } from "./search.js";
+import { buildCountyPayload, packToBundle, shareJson, verifyPack, wrapPack } from "./share.js";
 import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
@@ -26,6 +28,8 @@ const LAYERS = [
   ["hospitals", "急救醫院", "#9f1239"],
   ["nuclear-assembly", "核安集結點", "#7c3aed"],
   ["nuclear-shelter", "核安收容", "#5b21b6"],
+  ["stations", "車站", "#0f766e"],
+  ["landmarks", "地標", "#334155"],
 ];
 
 const DATA_FILES = [
@@ -39,6 +43,8 @@ const DATA_FILES = [
   "hospitals.json",
   "nuclear-assembly.json",
   "nuclear-shelter.json",
+  "stations.json",
+  "landmarks.json",
   "epz-villages.geojson",
   "boundary-county.geojson",
   "boundary-town.geojson",
@@ -62,6 +68,8 @@ const MAP_FILES = [
   "hospitals.json",
   "nuclear-assembly.json",
   "nuclear-shelter.json",
+  "stations.json",
+  "landmarks.json",
   "epz-villages.geojson",
   "boundary-county.geojson",
   "sources.json",
@@ -90,18 +98,6 @@ const NEAR_KINDS = [
   ["aed", "AED"],
 ];
 
-const LAYER_SEARCH_TEXT = {
-  shelters: "避難收容處所 避難所 避難 收容",
-  airraid: "防空避難 防空洞 防空 地下室",
-  aed: "AED 急救",
-  fire: "消防 消防隊",
-  police: "警察 派出所",
-  eoc: "應變中心",
-  hospitals: "急救責任醫院 醫院 急救 緊急醫療",
-  "nuclear-assembly": "核安集結點 核安 核子事故",
-  "nuclear-shelter": "核安收容處所 核安 核子事故",
-};
-
 function expandRecord(rec, sources) {
   if (!rec || rec.name) return rec;
   return {
@@ -115,6 +111,7 @@ function expandRecord(rec, sources) {
     lat: rec.y,
     capacity: rec.cap || "",
     phone: rec.ph || "",
+    alias: rec.al || "",
     hazards: rec.hz || "",
     floor: rec.fl || "",
     placement: rec.pl || "",
@@ -130,7 +127,7 @@ function expandRecord(rec, sources) {
 
 function expandBundle(bundle) {
   const sources = bundle["sources.json"] || {};
-  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter"]) {
+  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks"]) {
     const layer = bundle[key + ".json"];
     if (layer?.records) layer.records = layer.records.map((rec) => expandRecord(rec, sources));
   }
@@ -172,11 +169,16 @@ export function App() {
   const [data, setData] = useState(null);
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState("");
+  const [mapError, setMapError] = useState("");
   const [installEvent, setInstallEvent] = useState(null);
   const [persistState, setPersistState] = useState("尚未請求");
   const [online, setOnline] = useState(navigator.onLine);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
+  const [typeFilter, setTypeFilter] = useState("");
+  const [queryNote, setQueryNote] = useState("");
+  const [shareStatus, setShareStatus] = useState("");
+  const [alertAudio, setAlertAudio] = useState({});
   const [selected, setSelected] = useState(null);
   const [here, setHere] = useState(null);
   const [manualCounty, setManualCounty] = useState("");
@@ -224,6 +226,8 @@ export function App() {
     hospitals: false,
     "nuclear-assembly": false,
     "nuclear-shelter": false,
+    stations: false,
+    landmarks: false,
     epz: false,
     fault: false,
     debris: false,
@@ -259,7 +263,15 @@ export function App() {
   }, [theme]);
 
   function scheduleIndex(bundle) {
-    const docs = makeDocs(bundle);
+    const docs = makeDocs(bundle, [...GUIDES, ...QUICK_CARDS.map((card) => ({
+      id: card.id,
+      title: card.title,
+      sections: card.steps.map((step) => ({ heading: card.title, quote: step.text, source: step.source })),
+    })), ...ALERT_CARDS.map((card) => ({
+      id: card.id,
+      title: card.title,
+      sections: card.sections,
+    }))]);
     setIndexReady(false);
     workerRef.current?.terminate();
     try {
@@ -269,6 +281,7 @@ export function App() {
         if (event.data?.type === "ready") setIndexReady(true);
         if (event.data?.type === "results" && event.data.token === searchToken.current) {
           setResults(event.data.results || []);
+          setQueryNote(event.data.note || "");
         }
       };
       worker.onerror = () => {
@@ -335,6 +348,15 @@ export function App() {
       setKit(migrateKit(savedKit, savedChecks));
       const savedFamily = await idbGet("family");
       if (savedFamily) setFamily(savedFamily);
+      const cache = await caches.open("offline-prep-data");
+      const restored = {};
+      for (const clip of ALERT_CARDS.flatMap((card) => card.audio || [])) {
+        const hit = await cache.match("/" + clip.file);
+        if (!hit) continue;
+        const buf = await hit.arrayBuffer();
+        if (await sha256Hex(buf) === clip.sha256) restored[clip.id] = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
+      }
+      if (Object.keys(restored).length) setAlertAudio(restored);
       if (navigator.storage?.persist) {
         const already = await navigator.storage.persisted?.();
         if (already) setPersistState("已持久保存");
@@ -447,11 +469,12 @@ export function App() {
     if (workerRef.current) {
       const token = searchToken.current + 1;
       searchToken.current = token;
-      workerRef.current.postMessage({ type: "search", token, query });
+      workerRef.current.postMessage({ type: "search", token, query, layer: typeFilter });
       return;
     }
-    setResults(searchIndex(indexRef.current, query));
-  }, [query, tab, indexReady]);
+    setResults(searchIndex(indexRef.current, query, 40, { layer: typeFilter }));
+    setQueryNote(searchNote(query));
+  }, [query, tab, indexReady, typeFilter]);
 
   function visibleRecords(key, bundle = dataRef.current || data) {
     const records = bundle?.[key + ".json"]?.records || [];
@@ -498,7 +521,7 @@ export function App() {
         attributionControl: false,
       });
     } catch (err) {
-      setError("此地圖需要 WebGL。請改用清單與附近搜尋。");
+      setMapError("此地圖需要 WebGL。請改用清單與附近搜尋。");
       return;
     }
     performance.mark("offline-prep-map-created");
@@ -577,7 +600,7 @@ export function App() {
       performance.mark("offline-prep-points");
       addPointLayer("airraid");
       performance.mark("offline-prep-airraid");
-      for (const key of ["fire", "police", "eoc"]) {
+      for (const key of ["fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks"]) {
         if (layerOn[key]) addPointLayer(key);
       }
       map.__addPointLayer = addPointLayer;
@@ -884,6 +907,88 @@ export function App() {
     await idbSet("family", next);
   }
 
+  function openGuideLink(link) {
+    if (link.action === "near") {
+      if (link.layer) setNearType(link.layer);
+      location.hash = "#/near";
+      return;
+    }
+    if (link.action === "map") {
+      if (link.layer) setLayerOn((prev) => ({ ...prev, [link.layer]: true }));
+      location.hash = "#/map";
+      return;
+    }
+    location.hash = "#/guide";
+    const target = link.layer === "alerts" ? "alert-signals" : "";
+    if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: "start" }));
+  }
+
+  async function exportFamilyPack() {
+    const pack = await wrapPack("family", family);
+    const result = await shareJson("family-emergency-card.json", pack);
+    setShareStatus(result === "cancelled" ? "已取消分享。" : "家庭緊急卡已匯出，檔內含 SHA-256，匯入時會再核對。");
+  }
+
+  async function exportCountyPack(county) {
+    if (!data || !county) {
+      setShareStatus("請先下載資料，並選擇縣市。");
+      return;
+    }
+    const payload = buildCountyPayload(data, county);
+    const pack = await wrapPack("county", payload, { county });
+    const result = await shareJson(`offline-prep-${county}.json`, pack);
+    const count = Object.values(payload.layers).reduce((sum, rows) => sum + rows.length, 0);
+    setShareStatus(result === "cancelled" ? "已取消分享。" : `已匯出 ${county} 縣市包，共 ${count} 筆，含 SHA-256。可用 AirDrop 或鄰近分享傳到另一支手機。`);
+  }
+
+  async function importShareFile(file) {
+    setShareStatus("");
+    setError("");
+    try {
+      const pack = await verifyPack(JSON.parse(await file.text()));
+      if (pack.kind === "family") {
+        await saveFamily({ ...family, ...pack.payload });
+        setShareStatus("家庭緊急卡已匯入，雜湊相符。");
+        return;
+      }
+      if (pack.kind !== "county" || !pack.payload?.county) throw new Error("無法辨識的分享檔種類。未匯入。");
+      const bundle = packToBundle(pack.payload);
+      if (!ready) {
+        await saveSplitBundle(bundle);
+        const split = splitBundle(bundle);
+        await hydrateBundle(split.map, split.rest);
+        localStorage.setItem("offline-prep-has-data", "1");
+        setShareStatus(`已匯入 ${pack.payload.county} 縣市包，雜湊相符。這是側載資料，範圍限於該縣市。`);
+        return;
+      }
+      await idbSet("county-pack", pack);
+      setShareStatus(`已核對 ${pack.payload.county} 縣市包雜湊。本機已有資料，未覆蓋現有資料包。`);
+    } catch (err) {
+      setShareStatus(err.message || String(err));
+    }
+  }
+
+  async function downloadAlertAudio() {
+    setShareStatus("");
+    try {
+      const cache = await caches.open("offline-prep-data");
+      const next = { ...alertAudio };
+      for (const clip of ALERT_CARDS.flatMap((card) => card.audio || [])) {
+        const res = await fetch("/" + clip.file);
+        if (!res.ok) throw new Error("無法下載官方示範音：" + clip.label);
+        const buf = await res.arrayBuffer();
+        const hex = await sha256Hex(buf);
+        if (hex !== clip.sha256) throw new Error("示範音雜湊不符：" + clip.label);
+        await cache.put("/" + clip.file, new Response(buf, { headers: { "Content-Type": "audio/mpeg" } }));
+        next[clip.id] = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
+      }
+      setAlertAudio(next);
+      setShareStatus("官方警報示範音已保存，可離線播放。這不能取代警報器或國家級警報。");
+    } catch (err) {
+      setShareStatus(err.message || String(err));
+    }
+  }
+
   const bootMap = tab === "map" && (ready || localStorage.getItem("offline-prep-has-data") === "1");
   const mapMode = bootMap;
 
@@ -901,13 +1006,16 @@ export function App() {
       </div>
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
+        {mapError && tab === "map" ? <p class="card" role="alert">{mapError}</p> : null}
         {!ready && !bootMap ? (
           <DownloadPanel
             progress={progress}
             onDownload={downloadAll}
+            onImport={importShareFile}
             persistState={persistState}
             installEvent={installEvent}
             estimate={estimate}
+            shareStatus={shareStatus}
           />
         ) : null}
 
@@ -1047,11 +1155,24 @@ export function App() {
               <input
                 value={query}
                 onInput={(e) => setQuery(e.target.value)}
-                placeholder="例如：防空洞、附近避難所、急救、臺北"
+                placeholder="例如：台大醫院、防空洞、附近避難所、臺北"
                 enterkeyhint="search"
               />
             </label>
+            <div class="chips" role="group" aria-label="設施類型">
+              {TYPE_FILTERS.map(([key, label]) => (
+                <button
+                  key={key || "all"}
+                  type="button"
+                  aria-pressed={typeFilter === key}
+                  onClick={() => setTypeFilter(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <p class="muted" role="status">{indexReady ? "可搜尋名稱、地址、縣市，以及官方手冊逐字內容。臺與台視為相同。" : "正在準備搜尋索引，地圖可以先使用。"}</p>
+            {queryNote ? <p class="card" role="note">{queryNote}</p> : null}
             {query.includes("附近") ? (
               <p class="muted">{here ? "已依目前位置列出附近地點，也可繼續用關鍵字搜尋。" : "要查附近地點，請先到地圖按一鍵定位，或在附近頁手動選位置。"}</p>
             ) : null}
@@ -1080,6 +1201,8 @@ export function App() {
                     } else if (hit.kind === "guide") {
                       setHandbookHit(null);
                       location.hash = "#/guide";
+                      const id = String(hit.id || "").replace(/^guide-/, "");
+                      requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
                     } else if (hit.kind === "handbook") {
                       const page = (data?.["handbook-pages.json"]?.pages || []).find((p) => p.id === hit.id);
                       setHandbookHit(page || { title: hit.title, text: "", sourceTitle: hit.source, page: hit.page });
@@ -1149,6 +1272,10 @@ export function App() {
             reminders={reminders}
             manifest={manifest}
             handbookRoot={handbookRoot}
+            onLink={openGuideLink}
+            alertAudio={alertAudio}
+            onDownloadAudio={downloadAlertAudio}
+            shareStatus={shareStatus}
           />
         ) : null}
 
@@ -1165,6 +1292,12 @@ export function App() {
             onDownloadFaults={downloadFaults}
             faultReady={!!data?.["fault-zones.geojson"]}
             ready={ready}
+            counties={counties}
+            defaultCounty={hereCounty || manualCounty}
+            onExportFamily={exportFamilyPack}
+            onExportCounty={exportCountyPack}
+            onImport={importShareFile}
+            shareStatus={shareStatus}
           />
         ) : null}
       </main>
@@ -1179,7 +1312,7 @@ export function App() {
   );
 }
 
-function DownloadPanel({ progress, onDownload, persistState, installEvent, estimate }) {
+function DownloadPanel({ progress, onDownload, onImport, persistState, installEvent, estimate, shareStatus }) {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section class="card stack">
@@ -1188,6 +1321,12 @@ function DownloadPanel({ progress, onDownload, persistState, installEvent, estim
       <p class="muted">儲存狀態：{persistState}</p>
       {estimate ? <p class="muted">{estimate}</p> : null}
       <button class="primary" onClick={onDownload} disabled={!!progress}>下載全部離線資料</button>
+      <label class="btn">
+        匯入縣市包或家庭緊急卡
+        <input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
+      </label>
+      <p class="muted">側載檔必須含 SHA-256。雜湊不符就不會匯入。</p>
+      {shareStatus ? <p class="share-status" role="status">{shareStatus}</p> : null}
       {progress ? (
         <div>
           <div class="progress" aria-hidden="true"><span style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
@@ -1226,10 +1365,59 @@ function PlaceMeta({ place }) {
   );
 }
 
-function Guides({ kit, onKit, reminders, manifest, handbookRoot }) {
+function Guides({ kit, onKit, reminders, manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus }) {
   return (
     <section>
       <KitChecklist items={kit} onChange={onKit} reminders={reminders} />
+      <h2>情境速查卡</h2>
+      <p class="muted">每一步都摘錄官方手冊或消防署、警政與災害防救公開頁，並標頁碼或網址。這不是本庫自行撰寫的建議。</p>
+      {QUICK_CARDS.map((card) => (
+        <article class="card quick-card" key={card.id} id={card.id}>
+          <h3>{card.title}</h3>
+          {card.steps.map((step) => (
+            <div class="quote step" key={step.text}>
+              <p>{step.text}</p>
+              <p class="muted">來源：{step.source}，{step.page}。<a href={step.url}>官方頁面</a></p>
+            </div>
+          ))}
+          {card.note ? <p class="muted">{card.note}</p> : null}
+          <div class="row">
+            {card.links.map((link) => (
+              <button key={link.label} onClick={() => onLink(link)}>{link.label}</button>
+            ))}
+          </div>
+        </article>
+      ))}
+      <h2>警報與廣播</h2>
+      {ALERT_CARDS.map((card) => (
+        <article class="card quick-card" key={card.id} id={card.id}>
+          <h3>{card.title}</h3>
+          {card.note ? <p class="muted">{card.note}</p> : null}
+          {card.sections.map((sec) => (
+            <div class="quote step" key={sec.heading}>
+              <strong>{sec.heading}</strong>
+              <p>{sec.quote}</p>
+              <p class="muted">來源：{sec.source}，{sec.page}。<a href={sec.url}>官方頁面</a></p>
+            </div>
+          ))}
+          {card.audio?.length ? (
+            <div class="stack">
+              <button onClick={onDownloadAudio}>下載官方警報示範音</button>
+              <p class="muted">來源：臺灣全民安全指引。授權依該站政府資料開放宣告，政府資料開放授權條款第 1 版。示範音不能取代警報器。</p>
+              {card.audio.map((clip) => (
+                <label class="field" key={clip.id}>
+                  {clip.label}
+                  {alertAudio?.[clip.id] ? <audio controls src={alertAudio[clip.id]} preload="none" /> : <span class="muted">尚未下載，目前只能閱讀文字說明。</span>}
+                </label>
+              ))}
+              {shareStatus ? <p class="share-status" role="status">{shareStatus}</p> : null}
+            </div>
+          ) : null}
+          {card.id === "alert-signals" ? (
+            <button onClick={() => onLink({ action: "near", layer: "airraid" })}>找最近的防空避難</button>
+          ) : null}
+        </article>
+      ))}
       <h2>官方指引摘錄</h2>
       <p class="muted">以下為官方手冊逐字摘錄，不是本庫改寫的建議。手冊授權待查證，請以原 PDF 為準。</p>
       {GUIDES.map((guide) => (
@@ -1382,11 +1570,15 @@ function KitChecklist({ items, onChange, reminders }) {
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, installEvent, onDownload, onDownloadFaults, faultReady, ready }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, installEvent, onDownload, onDownloadFaults, faultReady, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
   const [estimate, setEstimate] = useState("");
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
+  const [packCounty, setPackCounty] = useState(defaultCounty || "");
+  useEffect(() => {
+    if (!packCounty && defaultCounty) setPackCounty(defaultCounty);
+  }, [defaultCounty, packCounty]);
   useEffect(() => {
     navigator.storage?.estimate?.().then((e) => {
       if (!e) return;
@@ -1395,21 +1587,6 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
       setEstimate(`已用約 ${used} MB，可用額度約 ${quota} MB`);
     });
   }, [ready]);
-
-  function exportFamily() {
-    const blob = new Blob([JSON.stringify(family, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "family-emergency-card.json";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
-  async function importFamily(file) {
-    const text = await file.text();
-    const parsed = JSON.parse(text);
-    onFamily({ ...family, ...parsed });
-  }
 
   async function removeOffline() {
     const savedFamily = keepFamily ? await idbGet("family") : null;
@@ -1448,13 +1625,28 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
           </label>
         ))}
         <div class="row no-print">
-          <button onClick={exportFamily}>匯出 JSON</button>
+          <button onClick={onExportFamily}>匯出並分享家庭緊急卡</button>
           <label class="btn">
-            匯入 JSON
-            <input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importFamily(e.target.files[0])} />
+            匯入分享檔
+            <input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
           </label>
           <button onClick={() => window.print()}>列印</button>
         </div>
+        <p class="muted">匯出檔含 SHA-256。另一支手機匯入時會核對雜湊，不符就不寫入。</p>
+        {shareStatus ? <p class="share-status" role="status">{shareStatus}</p> : null}
+      </article>
+
+      <article class="card stack no-print">
+        <h2>縣市資料包</h2>
+        <p class="muted">只打包所選縣市的地點，方便在網路不穩時用檔案傳到另一支手機。匯入會先核對雜湊。</p>
+        <label class="field">
+          縣市
+          <select value={packCounty} onChange={(e) => setPackCounty(e.target.value)} disabled={!ready}>
+            <option value="">請選擇</option>
+            {(counties || []).map((county) => <option key={county} value={county}>{county}</option>)}
+          </select>
+        </label>
+        <button class="primary" onClick={() => onExportCounty(packCounty)} disabled={!ready || !packCounty}>匯出並分享此縣市包</button>
       </article>
 
       <article class="card stack no-print">
@@ -1540,59 +1732,6 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
       </article>
     </section>
   );
-}
-
-function hospitalAlias(name) {
-  const text = String(name || "");
-  const aliases = [];
-  if (text.includes("成功大學")) aliases.push("成大");
-  if (text.includes("臺灣大學") || text.includes("台灣大學")) aliases.push("臺大", "台大");
-  if (text.includes("陽明交通大學")) aliases.push("陽明交大");
-  if (text.includes("榮民總醫院") && text.includes("臺北")) aliases.push("北榮");
-  if (text.includes("榮民總醫院") && text.includes("臺中")) aliases.push("中榮");
-  if (text.includes("榮民總醫院") && text.includes("高雄")) aliases.push("高榮");
-  return aliases.join(" ");
-}
-
-function makeDocs(bundle) {
-  const docs = [];
-  for (const [key] of LAYERS) {
-    for (const rec of bundle[key + ".json"]?.records || []) {
-      docs.push({
-        id: rec.id,
-        kind: "place",
-        layer: key,
-        title: rec.name,
-        text: [rec.name, rec.address, rec.county, rec.town, rec.village, rec.placement, rec.grade, rec.hazards, LAYER_SEARCH_TEXT[key] || layerLabel(key), hospitalAlias(rec.name)].filter(Boolean).join(" "),
-        county: rec.county || "",
-        alias: key === "hospitals" ? hospitalAlias(rec.name) : "",
-        lon: rec.lon,
-        lat: rec.lat,
-      });
-    }
-  }
-  for (const guide of GUIDES) {
-    docs.push({
-      id: "guide-" + guide.id,
-      kind: "guide",
-      title: guide.title,
-      text: guide.sections.map((s) => s.heading + " " + s.quote).join(" "),
-      source: guide.sections[0]?.source || "",
-      county: "",
-    });
-  }
-  for (const page of bundle["handbook-pages.json"]?.pages || []) {
-    docs.push({
-      id: page.id,
-      kind: "handbook",
-      title: page.title,
-      text: page.text,
-      source: `${page.sourceTitle} 第 ${page.page} 頁`,
-      page: page.page,
-      county: "",
-    });
-  }
-  return docs;
 }
 
 function findPlace(bundle, id) {

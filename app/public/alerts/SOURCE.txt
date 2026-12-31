@@ -1,0 +1,11 @@
+官方示範音，取自國防部全民防衛動員署「臺灣全民安全指引」災害應對頁。
+
+- 防空警報聲：https://prepare.mnd.gov.tw/assets/audios/air-raid.mp3
+- 防空警報解除聲：https://prepare.mnd.gov.tw/assets/audios/disarm.mp3
+- 說明頁：https://prepare.mnd.gov.tw/emergency-responses
+- 授權：該站政府資料開放宣告採政府資料開放授權條款第 1 版。頁面未見這兩段音檔須另行同意的聲明。使用時註明出處。
+- 取得日：2026-12-31
+- SHA-256 air-raid.mp3：ca631d06c3c726d399061132a094f4d926cf10edce5f477990cbe88791060562
+- SHA-256 disarm.mp3：090f388c8958c088d50d64238a633b72fd6edd3da081e85ed41612a4eb5ea97a
+
+這兩檔不計入核心資料包，需在指引頁另行下載後才能離線播放。本服務不能取代警報器或國家級警報。

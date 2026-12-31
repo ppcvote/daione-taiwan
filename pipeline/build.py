@@ -1610,6 +1610,11 @@ def main() -> int:
     if HANDBOOKS.exists():
         shutil.copytree(HANDBOOKS, assets / "handbooks")
     # rewrite manifest hash list including itself? keep manifest unsigned; app hashes files listed.
+    from places import main as build_places
+
+    log("== official stations and landmarks ==")
+    build_places()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     log(f"manifest {manifest_path}")
     log(f"total data bytes {manifest['totalDataBytes']}")
     log(json.dumps({

@@ -34,6 +34,7 @@ export default defineConfig({
             urlPattern: ({ url }) =>
               url.pathname.includes("/data/") ||
               url.pathname.includes("/handbooks/") ||
+              url.pathname.includes("/alerts/") ||
               url.pathname.includes("/__cursor/assets/"),
             handler: "CacheFirst",
             options: {

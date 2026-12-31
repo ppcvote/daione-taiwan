@@ -70,9 +70,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .skip {
   position: absolute;
-  left: -999px;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
-.skip:focus { left: 8px; top: 8px; background: var(--card); padding: 8px; z-index: 20; }
+.skip:focus {
+  left: 8px;
+  top: 8px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+  background: var(--card);
+  padding: 8px 10px;
+  min-height: 44px;
+  z-index: 20;
+}
 header.appbar {
   position: sticky;
   top: 0;
@@ -200,7 +220,11 @@ main.map-main {
   max-height: 34%;
   overflow: auto;
 }
-.layer-sheet { top: 108px; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; z-index: 7; max-height: min(62%, 28rem); }
+.layer-sheet { top: 108px; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; z-index: 7; max-height: min(68%, 32rem); }
+@media (max-width: 380px) {
+  .layer-sheet { top: 148px; max-height: min(58%, 26rem); }
+  .map-toolbar { right: 8px; }
+}
 .layer-sheet label { align-items: center; }
 .layer-sheet .layer-note, .layer-sheet > button { grid-column: 1 / -1; margin: 0; }
 .layer-sheet label, .kit-check {
@@ -256,7 +280,18 @@ main.map-main {
 .choice label { min-height: 44px; align-items: center; }
 .choice input[type="radio"] { margin: 0; }
 .result { display: grid; gap: 0.15rem; text-align: left; width: 100%; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.45rem 0 0.2rem; }
+.chips button { min-height: 44px; padding: 0.35rem 0.7rem; }
+.chips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.quick-card { scroll-margin-top: 4.8rem; }
+.quick-card .step { margin: 0.55rem 0; }
+.quick-card audio { width: 100%; margin-top: 0.35rem; }
+.share-status { margin: 0; }
 .quote { border-left: 4px solid var(--accent); padding-left: 0.7rem; }
+.quote p, .quote a, .card p, .card li { overflow-wrap: anywhere; }
+.quote a { white-space: nowrap; }
+header.appbar .row { align-items: flex-start; }
+header.appbar .muted { text-align: right; }
 .progress { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent); }
 @media print {

@@ -1,4 +1,4 @@
-import { buildIndex, searchIndex } from "./search.js";
+import { buildIndex, searchIndex, searchNote } from "./search.js";
 
 let mini = null;
 
@@ -13,7 +13,8 @@ self.onmessage = (event) => {
     self.postMessage({
       type: "results",
       token: msg.token,
-      results: mini ? searchIndex(mini, msg.query || "") : [],
+      note: searchNote(msg.query || ""),
+      results: mini ? searchIndex(mini, msg.query || "", 40, { layer: msg.layer || "" }) : [],
     });
   }
 };
