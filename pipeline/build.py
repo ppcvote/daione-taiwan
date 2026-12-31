@@ -1340,11 +1340,30 @@ def compact_point(rec: dict) -> dict:
         "floor": "fl",
         "placement": "pl",
         "hours": "hr",
+        "grade": "g",
+        "geocode": "gc",
     }
     for src, dst in optional.items():
         if rec.get(src):
             out[dst] = rec[src]
     return out
+
+
+def restore_quarantined_for_search(records: list[dict], quarantined: list[dict]) -> list[dict]:
+    """Keep a quarantined place searchable, without putting the rejected point on the map."""
+    kept_ids = {rec.get("id") for rec in records}
+    restored = list(records)
+    for rec in quarantined:
+        if rec.get("id") in kept_ids:
+            continue
+        held = dict(rec)
+        held["lon"] = None
+        held["lat"] = None
+        note = "座標未通過縣市範圍檢查，已隔離，不標在地圖上，仍保留供搜尋。"
+        held["geocode"] = ((held.get("geocode") or "") + " " + note).strip()
+        restored.append(held)
+        kept_ids.add(held.get("id"))
+    return restored
 
 
 def quarantine_county_mismatches(records: list[dict], quarantined: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -1423,7 +1442,7 @@ def main() -> int:
     args = parser.parse_args()
     retrieved_dt = now_taipei()
     retrieved = retrieved_dt.strftime("%Y-%m-%d")
-    version = retrieved_dt.strftime("%Y.%m.%d") + "-5"
+    version = retrieved_dt.strftime("%Y.%m.%d") + "-6"
     WORK.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
 
@@ -1448,6 +1467,11 @@ def main() -> int:
     hazard_counts = build_hazard_polygons(report, retrieved)
     flood_counts = build_flood(report, retrieved)
 
+    from extra_layers import build_extra_layers
+
+    log("== extra official layers ==")
+    extra = build_extra_layers(retrieved)
+
     log("== county coordinate check ==")
     shelters, shelter_bad = quarantine_county_mismatches(shelters, shelter_bad)
     airraid, airraid_bad = quarantine_county_mismatches(airraid, airraid_bad)
@@ -1455,6 +1479,18 @@ def main() -> int:
     fire, fire_bad = quarantine_county_mismatches(fire, fire_bad)
     eoc, eoc_bad = quarantine_county_mismatches(eoc, eoc_bad)
     police, police_bad = quarantine_county_mismatches(police, police_bad)
+    extra["assembly"], extra["assemblyBad"] = quarantine_county_mismatches(extra["assembly"], extra["assemblyBad"])
+    extra["assembly"] = restore_quarantined_for_search(extra["assembly"], extra["assemblyBad"])
+    mapped_shelters = [rec for rec in extra["shelter"] if rec.get("lon") is not None]
+    unmapped_shelters = [rec for rec in extra["shelter"] if rec.get("lon") is None]
+    mapped_shelters, extra["shelterBad"] = quarantine_county_mismatches(mapped_shelters, extra["shelterBad"])
+    extra["shelter"] = restore_quarantined_for_search(mapped_shelters + unmapped_shelters, extra["shelterBad"])
+    mapped_hospitals = [rec for rec in extra["hospitals"] if rec.get("lon") is not None]
+    unmapped_hospitals = [rec for rec in extra["hospitals"] if rec.get("lon") is None]
+    mapped_hospitals, extra["hospitalBad"] = quarantine_county_mismatches(mapped_hospitals, extra["hospitalBad"])
+    extra["hospitals"] = restore_quarantined_for_search(mapped_hospitals + unmapped_hospitals, extra["hospitalBad"])
+    extra["hospitalStats"]["withPoint"] = sum(1 for rec in extra["hospitals"] if rec.get("lon") is not None)
+    extra["hospitalStats"]["countyMismatch"] = sum(1 for rec in extra["hospitalBad"] if rec.get("coordQuality") == "county_mismatch")
 
     sources = {}
     layers = {
@@ -1464,6 +1500,9 @@ def main() -> int:
         "fire": bundle_points("fire", fire, fire_bad, sources),
         "eoc": bundle_points("eoc", eoc, eoc_bad, sources),
         "police": bundle_points("police", police, police_bad, sources),
+        "nuclearAssembly": bundle_points("nuclear-assembly", extra["assembly"], extra["assemblyBad"], sources),
+        "nuclearShelter": bundle_points("nuclear-shelter", extra["shelter"], extra["shelterBad"], sources),
+        "hospitals": bundle_points("hospitals", extra["hospitals"], extra["hospitalBad"], sources),
     }
     write_json(OUT / "sources.json", sources)
 
@@ -1476,12 +1515,14 @@ def main() -> int:
     basemap_info = build_basemap()
 
     files = []
+    optional_names = {"fault-zones.geojson"}
     for path in sorted(OUT.glob("*")):
         if path.is_file() and path.name != "manifest.json":
             files.append({
                 "path": path.name,
                 "bytes": path.stat().st_size,
                 "sha256": sha256_file(path),
+                "optional": path.name in optional_names,
             })
     handbook_files = []
     for book in HANDBOOK_FILES:
@@ -1516,7 +1557,18 @@ def main() -> int:
         "fetchFailures": report.get("failures", []),
         "files": files,
         "handbooks": handbook_files,
-        "totalDataBytes": sum(f["bytes"] for f in files),
+        "totalDataBytes": sum(f["bytes"] for f in files if not f.get("optional")),
+        "optionalDataBytes": sum(f["bytes"] for f in files if f.get("optional")),
+        "optionalFiles": [f["path"] for f in files if f.get("optional")],
+        "nuclear": {
+            "assembly": layers["nuclearAssembly"]["count"],
+            "shelter": layers["nuclearShelter"]["count"],
+            "shelterWithoutPoint": sum(1 for rec in extra["shelter"] if rec.get("lon") is None),
+        },
+        "epz": extra["epz"],
+        "hospitals": extra["hospitalStats"],
+        "faults": extra["faults"],
+        "airRaidRetries": extra["fetch"].get("airraidRetries"),
         "basemap": basemap_info,
         "layerSources": {
             "boundary-county": {"agency": "內政部國土測繪中心", "datasetId": "7442", "retrievedAt": retrieved, "license": LICENSE},
@@ -1526,6 +1578,11 @@ def main() -> int:
             "landslide": {"agency": "農業部", "datasetId": "176528", "retrievedAt": retrieved, "license": LICENSE},
             "flood": {"agency": "經濟部水利署", "datasetId": "25766", "retrievedAt": retrieved, "license": LICENSE, "note": "僅供防災整備，不得作為土地使用管制依據。成果具不確定性。"},
             "basemap": {"agency": "內政部國土測繪中心", "datasetId": "33384", "retrievedAt": retrieved, "license": LICENSE},
+            "nuclear-assembly": {"agency": "核能安全委員會", "datasetId": "102114", "retrievedAt": retrieved, "license": LICENSE},
+            "nuclear-shelter": {"agency": "核能安全委員會", "datasetId": "102434", "retrievedAt": retrieved, "license": LICENSE},
+            "epz": {"agency": "核能安全委員會", "datasetId": "GL000149", "retrievedAt": retrieved, "license": "官方公告村里名單；範圍由本庫套疊國土測繪中心村里界產生", "announcementDate": "111-02-10", "reviewDate": "114-07-16", "url": "https://erss.nusc.gov.tw/law/LawContent.aspx?id=GL000149"},
+            "hospitals": {"agency": "衛生福利部", "datasetId": "急救責任醫院分區名單", "retrievedAt": retrieved, "license": "官方公開名單；地址取自衛福部醫療機構與人員基本資料", "url": "https://www.mohw.gov.tw/dl-97025-23d029a4-14c2-4ae9-a057-7a32d3885839.html", "listDate": "115-04-29"},
+            "fault-zones": {"agency": "經濟部地質調查及礦業管理中心", "datasetId": "27744", "retrievedAt": retrieved, "license": LICENSE, "note": "活動斷層地質敏感區是範圍，不是斷層線。"},
         },
         "notes": [
             "底圖使用官方行政區界線向量。可另下載國土測繪中心臺灣通用電子地圖 MBTiles 裁切檔，未使用 WMTS 圖磚。",
@@ -1538,6 +1595,9 @@ def main() -> int:
             "淹水潛勢優先使用水利署全國定量情境檔；若該主機無法下載，改用水利署防災資訊網各縣市 SHP 內的 24 小時 350/650 毫米情境圖層。",
             "官方手冊授權待查證：提供原 PDF，搜尋用文字為逐字抽出並標頁碼。",
             "基隆、宜蘭、南投、屏東、臺東防空資料使用已提交的官方快照；南投檔來自南投縣政府警察局公開頁，因 data.gov.tw 下載遭 403。雲林縣與嘉義縣仍未取得。",
+            "核安集結點與收容處所座標取自核安會開放資料。緊急應變計畫區村里範圍是依官方公告村里名單套疊村里界產生，並標示公告日期與檢討日期。",
+            "急救責任醫院以衛福部 115/4/29 分區名單為準。座標只在醫院地址能與官方縣市門牌位置資料精確比對，且點位落在該醫院所在縣市與鄉鎮市區時才標上地圖；比對不唯一的點會隔離。名稱只對到相近機構時不採用該地址。沒有座標的醫院仍可搜尋。",
+            "活動斷層地質敏感區是選用下載圖層，顯示的是公告範圍，不是斷層線。",
         ],
     }
     manifest_path = OUT / "manifest.json"

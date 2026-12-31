@@ -14,7 +14,7 @@
   --nav: #10231c;
   --nav-ink: #f4f1ea;
   font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", sans-serif;
-  font-size: 18px;
+  font-size: 112.5%;
   line-height: 1.5;
 }
 
@@ -200,8 +200,9 @@ main.map-main {
   max-height: 34%;
   overflow: auto;
 }
-.layer-sheet { top: 108px; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; z-index: 6; max-height: 48%; }
+.layer-sheet { top: 108px; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; z-index: 7; max-height: min(62%, 28rem); }
 .layer-sheet label { align-items: center; }
+.layer-sheet .layer-note, .layer-sheet > button { grid-column: 1 / -1; margin: 0; }
 .layer-sheet label, .kit-check {
   display: flex;
   gap: 0.55rem;
@@ -211,7 +212,11 @@ main.map-main {
 .kit-check span { flex: 1; line-height: 1.35; }
 .fallback-sheet { top: 108px; max-height: 58%; }
 .near-sheet { left: 8px; right: 8px; bottom: 10px; max-height: 46%; }
-.place-sheet { left: 8px; right: 8px; bottom: 8px; }
+.place-sheet { left: 8px; right: 8px; bottom: 8px; max-height: min(76%, 32rem); overflow: auto; }
+.place-sheet .card { margin: 0.45rem 0 0; padding: 0.6rem; }
+.place-sheet .card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }
+.place-sheet .card p { margin: 0.3rem 0; }
+.place-sheet > button { width: 100%; }
 .near-sheet h3 { margin: 0.45rem 0 0.2rem; font-size: 1rem; }
 .near-item {
   display: grid;

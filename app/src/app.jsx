@@ -3,7 +3,7 @@ import maplibregl from "maplibre-gl";
 import { GUIDES } from "./guides.js";
 import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
 import { buildIndex, searchIndex } from "./search.js";
-import { countyAt, formatDistance, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
+import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
@@ -23,6 +23,9 @@ const LAYERS = [
   ["fire", "消防", "#b45309"],
   ["police", "警察", "#3f3f46"],
   ["eoc", "應變中心", "#6d28d9"],
+  ["hospitals", "急救醫院", "#9f1239"],
+  ["nuclear-assembly", "核安集結點", "#7c3aed"],
+  ["nuclear-shelter", "核安收容", "#5b21b6"],
 ];
 
 const DATA_FILES = [
@@ -33,6 +36,10 @@ const DATA_FILES = [
   "fire.json",
   "police.json",
   "eoc.json",
+  "hospitals.json",
+  "nuclear-assembly.json",
+  "nuclear-shelter.json",
+  "epz-villages.geojson",
   "boundary-county.geojson",
   "boundary-town.geojson",
   "boundary-village.geojson",
@@ -52,6 +59,10 @@ const MAP_FILES = [
   "fire.json",
   "police.json",
   "eoc.json",
+  "hospitals.json",
+  "nuclear-assembly.json",
+  "nuclear-shelter.json",
+  "epz-villages.geojson",
   "boundary-county.geojson",
   "sources.json",
 ];
@@ -79,6 +90,18 @@ const NEAR_KINDS = [
   ["aed", "AED"],
 ];
 
+const LAYER_SEARCH_TEXT = {
+  shelters: "避難收容處所 避難所 避難 收容",
+  airraid: "防空避難 防空洞 防空 地下室",
+  aed: "AED 急救",
+  fire: "消防 消防隊",
+  police: "警察 派出所",
+  eoc: "應變中心",
+  hospitals: "急救責任醫院 醫院 急救 緊急醫療",
+  "nuclear-assembly": "核安集結點 核安 核子事故",
+  "nuclear-shelter": "核安收容處所 核安 核子事故",
+};
+
 function expandRecord(rec, sources) {
   if (!rec || rec.name) return rec;
   return {
@@ -96,6 +119,8 @@ function expandRecord(rec, sources) {
     floor: rec.fl || "",
     placement: rec.pl || "",
     hours: rec.hr || "",
+    grade: rec.g || rec.hz || "",
+    geocode: rec.gc || "",
     coordQuality: rec.q || "ok",
     sourceId: rec.s,
     source: sources?.[rec.s] || { datasetId: rec.s },
@@ -105,7 +130,7 @@ function expandRecord(rec, sources) {
 
 function expandBundle(bundle) {
   const sources = bundle["sources.json"] || {};
-  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc"]) {
+  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter"]) {
     const layer = bundle[key + ".json"];
     if (layer?.records) layer.records = layer.records.map((rec) => expandRecord(rec, sources));
   }
@@ -196,6 +221,11 @@ export function App() {
     fire: false,
     police: false,
     eoc: false,
+    hospitals: false,
+    "nuclear-assembly": false,
+    "nuclear-shelter": false,
+    epz: false,
+    fault: false,
     debris: false,
     landslide: false,
     flood350: false,
@@ -375,6 +405,10 @@ export function App() {
           }
           await cache.put(handbookRoot + book.file, new Response(buf, { headers: { "Content-Type": "application/pdf" } }));
         }
+      }
+      const previousRest = (await idbGet("bundle-rest")) || {};
+      if (previousRest["fault-zones.geojson"] && !loaded["fault-zones.geojson"]) {
+        loaded["fault-zones.geojson"] = previousRest["fault-zones.geojson"];
       }
       await saveSplitBundle(loaded);
       await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
@@ -607,8 +641,8 @@ export function App() {
       }
     }
     if (layerOn.village) ensureVillage(map);
-    if (layerOn.debris || layerOn.landslide || layerOn.flood350 || layerOn.flood650) ensureHazards(map);
-    for (const id of ["village", "debris", "landslide", "flood350", "flood650"]) {
+    if (layerOn.debris || layerOn.landslide || layerOn.flood350 || layerOn.flood650 || layerOn.epz || layerOn.fault) ensureHazards(map);
+    for (const id of ["village", "debris", "landslide", "flood350", "flood650", "epz", "fault"]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", layerOn[id] ? "visible" : "none");
     }
   }, [layerOn, tab, ready]);
@@ -641,6 +675,8 @@ export function App() {
       ["landslide", "landslide.geojson", "#9f1239"],
       ["flood350", "flood-24h350.geojson", "#0369a1"],
       ["flood650", "flood-24h650.geojson", "#1e3a8a"],
+      ["epz", "epz-villages.geojson", "#7c3aed"],
+      ["fault", "fault-zones.geojson", "#9a3412"],
     ];
     for (const [id, file, color] of fills) {
       if (map.getSource(id) || !data?.[file]) continue;
@@ -760,6 +796,33 @@ export function App() {
     if (meta?.maxzoom) map.setMaxZoom(Math.max(16, meta.maxzoom + 1));
   }
 
+  async function downloadFaults() {
+    setError("");
+    try {
+      const cache = await caches.open("offline-prep-data");
+      const dataRoot = dataRootRef.current || await detectDataRoot();
+      const res = await fetchDataFile(dataRoot, "fault-zones.geojson");
+      if (!res.ok) throw new Error("無法下載斷層敏感區圖層");
+      const buf = await res.arrayBuffer();
+      const expected = (manifest?.files || []).find((f) => f.path === "fault-zones.geojson");
+      if (expected) {
+        const hex = await sha256Hex(buf);
+        if (hex !== expected.sha256) throw new Error("斷層敏感區圖層雜湊不符");
+      }
+      await cache.put(dataRoot + "fault-zones.geojson", new Response(buf, { headers: { "Content-Type": "application/geo+json" } }));
+      const geo = JSON.parse(new TextDecoder().decode(buf));
+      const next = { ...(dataRef.current || data || {}), "fault-zones.geojson": geo };
+      dataRef.current = next;
+      setData(next);
+      const rest = (await idbGet("bundle-rest")) || {};
+      rest["fault-zones.geojson"] = geo;
+      await idbSet("bundle-rest", rest);
+      setLayerOn((prev) => ({ ...prev, fault: true }));
+    } catch (err) {
+      setError(err.message || String(err));
+    }
+  }
+
   async function downloadBasemap() {
     const info = manifest?.basemap;
     if (!info) {
@@ -790,7 +853,13 @@ export function App() {
 
   const nearGroups = useMemo(() => {
     if (!here || !data) return [];
-    return NEAR_KINDS.map(([key, label]) => ({
+    const kinds = [...NEAR_KINDS, ["hospitals", "急救責任醫院"]];
+    const epzHit = (data["epz-villages.geojson"]?.features || []).some((feat) => geometryContains(feat.geometry, here.lon, here.lat));
+    const nuclearNear = nearest(data["nuclear-assembly.json"]?.records || [], here.lat, here.lon, 1)[0];
+    if (epzHit || (nuclearNear && nuclearNear.meters <= 20000)) {
+      kinds.push(["nuclear-assembly", "核安集結點"], ["nuclear-shelter", "核安收容處所"]);
+    }
+    return kinds.map(([key, label]) => ({
       key,
       label,
       items: nearest(data[key + ".json"]?.records || [], here.lat, here.lon, 5),
@@ -823,7 +892,7 @@ export function App() {
       <header class="appbar">
         <div class="row" style="justify-content:space-between">
           <h1>離線防災</h1>
-          <span class="muted" style="color:inherit">{online ? "連線中" : "離線模式"}</span>
+          <span class="muted" style="color:inherit" role="status">{online ? "連線中" : "離線模式"}{manifest?.version ? ` · 資料 ${manifest.version}` : ""}</span>
         </div>
       </header>
       <div class={"banner" + (mapMode ? " compact" : "")} role="note">
@@ -856,6 +925,9 @@ export function App() {
             </div>
             {layerPanel ? (
               <div class="layer-sheet" role="group" aria-label="圖層">
+                <p class="muted layer-note">核安計畫區由公告村里名單套疊村里界產生。公告 111-02-10，114-07-16 檢討後範圍不變。</p>
+                <p class="muted layer-note">斷層敏感區是公告範圍，不是斷層線。未下載時請到「更多」下載。</p>
+                {layerOn.fault && !data?.["fault-zones.geojson"] ? <button onClick={downloadFaults}>下載選用的斷層敏感區圖層</button> : null}
                 {LAYERS.map(([key, label]) => (
                   <label key={key}>
                     <input
@@ -882,6 +954,22 @@ export function App() {
                     {label}
                   </label>
                 ))}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!layerOn.epz}
+                    onChange={(e) => setLayerOn({ ...layerOn, epz: e.target.checked })}
+                  />
+                  核安計畫區村里
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!layerOn.fault}
+                    onChange={(e) => setLayerOn({ ...layerOn, fault: e.target.checked })}
+                  />
+                  活動斷層地質敏感區
+                </label>
               </div>
             ) : null}
             <div id="map" ref={mapNode} role="application" aria-label="離線地圖"></div>
@@ -938,10 +1026,10 @@ export function App() {
                 ))}
               </div>
             ) : null}
-            {selected ? (
+            {selected && !layerPanel && !nearSheet && !(locateError || showFallback) ? (
               <div class="place-sheet">
-                <PlaceCard place={selected} />
                 <button onClick={() => setSelected(null)}>關閉地點</button>
+                <PlaceCard place={selected} />
               </div>
             ) : null}
             <p class="map-attr muted">
@@ -959,12 +1047,22 @@ export function App() {
               <input
                 value={query}
                 onInput={(e) => setQuery(e.target.value)}
-                placeholder="例如：防空洞、避難、臺北車站、止血"
+                placeholder="例如：防空洞、附近避難所、急救、臺北"
                 enterkeyhint="search"
               />
             </label>
-            <p class="muted">{indexReady ? "可搜尋名稱、地址、縣市，以及官方手冊逐字內容。" : "正在準備搜尋索引，地圖可以先使用。"}</p>
+            <p class="muted" role="status">{indexReady ? "可搜尋名稱、地址、縣市，以及官方手冊逐字內容。臺與台視為相同。" : "正在準備搜尋索引，地圖可以先使用。"}</p>
+            {query.includes("附近") ? (
+              <p class="muted">{here ? "已依目前位置列出附近地點，也可繼續用關鍵字搜尋。" : "要查附近地點，請先到地圖按一鍵定位，或在附近頁手動選位置。"}</p>
+            ) : null}
+            {query.includes("附近") && here ? nearGroups.flatMap((group) => group.items.slice(0, 3).map((item) => (
+              <button class="result card" key={"near-" + item.id} onClick={() => { setSelected(item); location.hash = "#/map"; }}>
+                <strong>{item.name}</strong>
+                <span class="muted">{group.label} · {formatDistance(item.meters)} · 向{item.dirLabel}</span>
+              </button>
+            ))) : null}
             <div class="stack">
+              {indexReady && query.trim() && results.length === 0 && !(query.includes("附近") && here) ? <p class="card">沒有符合「{query}」的結果。可改搜縣市、設施名稱，或臺／台其中一種寫法。</p> : null}
               {results.map((hit) => (
                 <button
                   class="result card"
@@ -974,7 +1072,10 @@ export function App() {
                       const rec = findPlace(data, hit.id);
                       setSelected(rec);
                       setHandbookHit(null);
-                      if (rec) applyHere({ lat: rec.lat, lon: rec.lon, label: rec.name }, { zoom: 15 });
+                      setNearSheet(false);
+                      if (rec && Number.isFinite(rec.lat) && Number.isFinite(rec.lon)) {
+                        mapRef.current?.flyTo({ center: [rec.lon, rec.lat], zoom: 16 });
+                      }
                       location.hash = "#/map";
                     } else if (hit.kind === "guide") {
                       setHandbookHit(null);
@@ -1005,6 +1106,7 @@ export function App() {
             <div class="row">
               <button class="primary" onClick={locate} disabled={locateBusy}>{locateBusy ? "定位中…" : "一鍵定位"}</button>
             </div>
+            {!here ? <p class="card">還沒有位置，所以沒有附近清單。請按一鍵定位，或手動選擇縣市。</p> : null}
             {locateError ? <p class="card" role="alert">{locateError}</p> : null}
             <label class="field">
               手動選擇縣市
@@ -1028,6 +1130,7 @@ export function App() {
               </select>
             </label>
             <p class="muted">{here ? `位置：${here.label}（${here.lat.toFixed(4)}, ${here.lon.toFixed(4)}）` : "尚未設定位置。定位不會送到任何伺服器。"}</p>
+            {here && nearList.length === 0 ? <p class="card">這個位置附近沒有已定位的{layerLabel(nearType)}。沒有官方座標的資料仍可在搜尋頁找到。</p> : null}
             {nearList.map((item) => (
               <article class="card" key={item.id}>
                 <strong>{item.name}</strong>
@@ -1059,6 +1162,8 @@ export function App() {
             persistState={persistState}
             installEvent={installEvent}
             onDownload={downloadAll}
+            onDownloadFaults={downloadFaults}
+            faultReady={!!data?.["fault-zones.geojson"]}
             ready={ready}
           />
         ) : null}
@@ -1099,8 +1204,10 @@ function PlaceCard({ place }) {
   return (
     <article class="card">
       <h2>{place.name}</h2>
-      <p>{place.address}</p>
+      <p>{place.address || "官方清單未列地址"}</p>
+      {place.grade ? <p>緊急醫療能力：{place.grade}</p> : null}
       {place.meters != null ? <p>{formatDistance(place.meters)} · 向{place.dirLabel}</p> : null}
+      {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋，不放到地圖上。{place.geocode ? ` ${place.geocode}` : ""}</p> : null}
       <PlaceMeta place={place} />
     </article>
   );
@@ -1111,7 +1218,7 @@ function PlaceMeta({ place }) {
   return (
     <p class="muted">
       {place.capacity ? `容量 ${place.capacity}。` : ""}
-      {place.hazards ? `適用：${place.hazards}。` : ""}
+      {place.hazards && place.hazards !== place.grade ? `適用：${place.hazards}。` : ""}
       {place.phone ? `電話 ${place.phone}。` : ""}
       {place.coordQuality === "fixed_swapped" ? "座標欄位曾互換，已依臺灣範圍改正。" : ""}
       來源：{src.agency || "見資料清單"}；資料集 {src.datasetId || place.sourceId}；下載日 {src.retrievedAt || "見清單"}；{src.license || ""}
@@ -1275,7 +1382,7 @@ function KitChecklist({ items, onChange, reminders }) {
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, installEvent, onDownload, ready }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, installEvent, onDownload, onDownloadFaults, faultReady, ready }) {
   const [estimate, setEstimate] = useState("");
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -1354,13 +1461,20 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
         <h2>資料與安裝</h2>
         <p>資料版本：{manifest?.version || "尚未下載"}</p>
         <p>產生時間：{manifest?.generatedAt || "—"}</p>
+        {manifest?.generatedAt ? <p>資料已產出 {Math.floor(daysSince(manifest.generatedAt))} 天。{daysSince(manifest.generatedAt) > (manifest.staleAfterDays || 180) ? "已超過建議更新期限，請以官方最新公告為準。" : "尚未超過 180 天的建議更新期限。"}</p> : null}
         <p>{estimate}</p>
         <p>儲存狀態：{persistState}</p>
-        {manifest ? <p>資料合計約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
+        {manifest ? <p>核心資料約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
+        {manifest?.optionalDataBytes ? <p>選用圖層約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區。這是範圍，不是斷層線。</p> : null}
+        {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方門牌比對座標，其餘保留地址供搜尋。</p> : null}
+        {manifest?.epz ? <p>核安計畫區村里 {manifest.epz.count || 0} 個，由公告名單套疊村里界產生。</p> : null}
         {manifest?.basemap ? (
           <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。</p>
         ) : null}
         <button class="primary" onClick={onDownload}>重新下載並核對雜湊</button>
+        {manifest?.optionalFiles?.length ? (
+          <button onClick={onDownloadFaults}>{faultReady ? "已保存斷層敏感區圖層" : "下載選用的斷層敏感區圖層"}</button>
+        ) : null}
         {installEvent ? <button onClick={() => installEvent.prompt()}>安裝到手機</button> : null}
         <p>iPhone 請用 Safari 的分享選單「加入主畫面」。</p>
         <label class="field">
@@ -1428,6 +1542,18 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, insta
   );
 }
 
+function hospitalAlias(name) {
+  const text = String(name || "");
+  const aliases = [];
+  if (text.includes("成功大學")) aliases.push("成大");
+  if (text.includes("臺灣大學") || text.includes("台灣大學")) aliases.push("臺大", "台大");
+  if (text.includes("陽明交通大學")) aliases.push("陽明交大");
+  if (text.includes("榮民總醫院") && text.includes("臺北")) aliases.push("北榮");
+  if (text.includes("榮民總醫院") && text.includes("臺中")) aliases.push("中榮");
+  if (text.includes("榮民總醫院") && text.includes("高雄")) aliases.push("高榮");
+  return aliases.join(" ");
+}
+
 function makeDocs(bundle) {
   const docs = [];
   for (const [key] of LAYERS) {
@@ -1437,8 +1563,9 @@ function makeDocs(bundle) {
         kind: "place",
         layer: key,
         title: rec.name,
-        text: [rec.name, rec.address, rec.county, rec.town, rec.village, rec.placement].filter(Boolean).join(" "),
+        text: [rec.name, rec.address, rec.county, rec.town, rec.village, rec.placement, rec.grade, rec.hazards, LAYER_SEARCH_TEXT[key] || layerLabel(key), hospitalAlias(rec.name)].filter(Boolean).join(" "),
         county: rec.county || "",
+        alias: key === "hospitals" ? hospitalAlias(rec.name) : "",
         lon: rec.lon,
         lat: rec.lat,
       });
