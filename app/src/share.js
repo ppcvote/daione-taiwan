@@ -21,7 +21,7 @@ export async function wrapPack(kind, payload, extra = {}) {
 
 export async function verifyPack(parsed) {
   if (!parsed || parsed.format !== FORMAT || !parsed.payload || !parsed.sha256) {
-    throw new Error("這不是可核對雜湊的離線防災分享檔。");
+    throw new Error("這不是可核對雜湊的 DaiOne 分享檔。");
   }
   const actual = await sha256Text(canonical(parsed.payload));
   if (actual !== parsed.sha256) throw new Error("雜湊不符，檔案可能不完整或已被修改。未匯入。");

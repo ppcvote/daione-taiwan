@@ -10,31 +10,44 @@ import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } 
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
 import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
+import { EmptyArt, Icon, IslandMark, RidgeArt, Wordmark } from "./icons.jsx";
+import { clusterImage, ensureMarkerImages } from "./markers.js";
 
 const TABS = [
-  ["map", "地圖"],
-  ["search", "搜尋"],
-  ["near", "附近"],
-  ["guide", "指引"],
-  ["more", "更多"],
+  ["map", "地圖", "map"],
+  ["search", "搜尋", "search"],
+  ["guide", "指引", "guide"],
+  ["kit", "避難包", "kit"],
+  ["more", "更多", "more"],
 ];
 
 const LAYERS = [
-  ["shelters", "避難收容", "#0f6b4c"],
-  ["airraid", "防空避難", "#1d4e89"],
-  ["aed", "AED", "#b42318"],
-  ["fire", "消防", "#b45309"],
-  ["police", "警察", "#3f3f46"],
-  ["eoc", "應變中心", "#6d28d9"],
-  ["hospitals", "急救醫院", "#9f1239"],
-  ["nuclear-assembly", "核安集結點", "#7c3aed"],
-  ["nuclear-shelter", "核安收容", "#5b21b6"],
-  ["stations", "車站", "#0f766e"],
-  ["landmarks", "地標", "#334155"],
-  ["supply", "配售站", "#0e7490"],
-  ["water", "供水站", "#0369a1"],
-  ["gas", "中油加油站", "#a16207"],
+  ["shelters", "避難收容", "#1f7a4d"],
+  ["airraid", "防空避難", "#1d5f9a"],
+  ["aed", "AED", "#c43c32"],
+  ["fire", "消防", "#8a3e08"],
+  ["police", "警察", "#4d5964"],
+  ["eoc", "應變中心", "#6b4c7a"],
+  ["hospitals", "急救醫院", "#b4234a"],
+  ["nuclear-assembly", "核安集結點", "#6d4c8a"],
+  ["nuclear-shelter", "核安收容", "#5a3d78"],
+  ["stations", "車站", "#3d6b5a"],
+  ["landmarks", "地標", "#6b5a48"],
+  ["supply", "配售站", "#9a4a12"],
+  ["water", "供水站", "#0b6874"],
+  ["gas", "中油加油站", "#8a6230"],
 ];
+
+const LAYER_ICON = {
+  shelters: "shelter",
+  airraid: "airraid",
+  aed: "aed",
+  fire: "fire",
+  hospitals: "hospital",
+  water: "water",
+  supply: "supply",
+  gas: "supply",
+};
 
 const DATA_FILES = [
   "manifest.json",
@@ -147,8 +160,39 @@ function layerLabel(key) {
 }
 
 function route() {
-  const hash = location.hash.replace(/^#\/?/, "") || "map";
+  const hash = location.hash.replace(/^#\/?/, "") || "home";
   return hash.split("?")[0];
+}
+
+function greetingNow() {
+  const hour = new Date().getHours();
+  if (hour < 5) return "夜深了，附近避難處先記著";
+  if (hour < 11) return "早安，今天也把平安放在心上";
+  if (hour < 17) return "午安，先看一眼附近避難處";
+  if (hour < 21) return "傍晚好，回家也記得附近避難處";
+  return "晚上好，睡前看一下避難包";
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  }
+}
+
+function layerIcon(key) {
+  return LAYER_ICON[key] || "pin";
 }
 
 async function sha256Hex(buffer) {
@@ -229,6 +273,8 @@ export function App() {
   const [locateError, setLocateError] = useState("");
   const [showFallback, setShowFallback] = useState(false);
   const [nearSheet, setNearSheet] = useState(false);
+  const [sheetSnap, setSheetSnap] = useState("mid");
+  const [toast, setToast] = useState("");
   const [layerPanel, setLayerPanel] = useState(false);
   const [basemapNote, setBasemapNote] = useState("");
   const pickModeRef = useRef(false);
@@ -303,6 +349,9 @@ export function App() {
     if (theme === "system") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("theme", theme);
+    const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", dark ? "#1c1714" : "#f6f1e7");
   }, [theme]);
 
   useEffect(() => {
@@ -312,6 +361,19 @@ export function App() {
     localStorage.setItem("high-contrast", highContrast ? "1" : "0");
     localStorage.setItem("easy-mode", easyMode ? "1" : "0");
   }, [largeText, highContrast, easyMode]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(""), 2400);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map?.getLayer?.("bg")) return;
+    const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    map.setPaintProperty("bg", "background-color", dark ? "#2c261f" : "#e7efe0");
+  }, [theme, tab]);
 
   function scheduleIndex(bundle) {
     const docs = makeDocs(bundle, [...GUIDES, ...QUICK_CARDS.map((card) => ({
@@ -596,7 +658,7 @@ export function App() {
         style: {
           version: 8,
           sources: {},
-          layers: [{ id: "bg", type: "background", paint: { "background-color": "#d7e3d4" } }],
+          layers: [{ id: "bg", type: "background", paint: { "background-color": document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches) ? "#2c261f" : "#e7efe0" } }],
         },
         center: [120.96, 23.7],
         zoom: 8,
@@ -627,10 +689,23 @@ export function App() {
           paint: { "line-color": color, "line-width": width },
         });
       };
-      addLine("county", "boundary-county.geojson", "#234338", 1.8);
+      addLine("county", "boundary-county.geojson", "#6b5344", 1.8);
+      ensureMarkerImages(map, LAYERS);
+      if (!map.__clusterImages) {
+        map.__clusterImages = true;
+        map.on("styleimagemissing", (event) => {
+          const id = event.id || "";
+          if (!id.startsWith("cl-") || map.hasImage(id)) return;
+          const split = id.lastIndexOf("-");
+          const key = id.slice(3, split);
+          const count = Number(id.slice(split + 1)) || 0;
+          const color = LAYERS.find(([layerId]) => layerId === key)?.[2] || "#1f7a4d";
+          map.addImage(id, clusterImage(count, color), { pixelRatio: 2 });
+        });
+      }
       const addPointLayer = (key) => {
         if (map.getSource(key)) return;
-        const color = LAYERS.find(([id]) => id === key)?.[2] || "#1d4e89";
+        const color = LAYERS.find(([id]) => id === key)?.[2] || "#1d5f9a";
         map.addSource(key, {
           type: "geojson",
           data: geoFor(key, visibleRecords(key, dataRef.current || bundle)),
@@ -640,27 +715,26 @@ export function App() {
         });
         map.addLayer({
           id: key + "-cluster",
-          type: "circle",
+          type: "symbol",
           source: key,
           filter: ["has", "point_count"],
-          layout: { visibility: "visible" },
-          paint: {
-            "circle-color": color,
-            "circle-radius": ["step", ["get", "point_count"], 18, 40, 22, 200, 28],
-            "circle-opacity": 0.86,
+          layout: {
+            visibility: "visible",
+            "icon-image": ["concat", "cl-", key, "-", ["to-string", ["get", "point_count"]]],
+            "icon-allow-overlap": true,
+            "icon-size": 0.72,
           },
         });
         map.addLayer({
           id: key,
-          type: "circle",
+          type: "symbol",
           source: key,
           filter: ["!", ["has", "point_count"]],
-          layout: { visibility: "visible" },
-          paint: {
-            "circle-radius": key === "airraid" ? 7 : 9,
-            "circle-color": color,
-            "circle-stroke-width": 2,
-            "circle-stroke-color": "#ffffff",
+          layout: {
+            visibility: "visible",
+            "icon-image": "mk-" + key,
+            "icon-allow-overlap": true,
+            "icon-size": key === "airraid" ? 0.62 : 0.78,
           },
         });
         map.on("click", key + "-cluster", (e) => {
@@ -676,8 +750,12 @@ export function App() {
           if (pickModeRef.current) return;
           const id = e.features?.[0]?.properties?.id;
           const found = (dataRef.current?.[key + ".json"]?.records || []).find((r) => r.id === id);
-          const rec = found ? expandRecord(found, dataRef.current?.["sources.json"]) : null;
-          if (rec) setSelected(rec);
+          const rec = found ? { ...expandRecord(found, dataRef.current?.["sources.json"]), type: key } : null;
+          if (rec) {
+            setSelected(rec);
+            setNearSheet(false);
+            setSheetSnap("full");
+          }
         });
       };
       addPointLayer("shelters");
@@ -734,7 +812,7 @@ export function App() {
       id: "town",
       type: "line",
       source: "town",
-      paint: { "line-color": "#6d847a", "line-width": 0.7 },
+      paint: { "line-color": "#a89078", "line-width": 0.7 },
     });
   }, [data, tab, ready]);
 
@@ -774,7 +852,7 @@ export function App() {
       id: "village",
       type: "line",
       source: "village",
-      paint: { "line-color": "#8aa399", "line-width": 0.5 },
+      paint: { "line-color": "#b7a48e", "line-width": 0.5 },
     });
   }
 
@@ -813,6 +891,7 @@ export function App() {
     setLocateError("");
     setShowFallback(false);
     setNearSheet(true);
+    setSheetSnap("mid");
     setSelected(null);
     const map = mapRef.current;
     if (map) {
@@ -1032,6 +1111,10 @@ export function App() {
       location.hash = "#/map";
       return;
     }
+    if (link.action === "kit") {
+      location.hash = "#/kit";
+      return;
+    }
     location.hash = "#/guide";
     const target = link.layer === "alerts" ? "alert-signals" : "";
     if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: "start" }));
@@ -1171,8 +1254,11 @@ export function App() {
     <>
       <header class="appbar">
         <div class="row" style="justify-content:space-between">
-          <h1>離線防災</h1>
-          <span class="muted" style="color:inherit" role="status">{online ? "連線中" : "離線模式"}{manifest?.version ? ` · 資料 ${manifest.version}` : ""}</span>
+          <button class="brand" onClick={() => { location.hash = "#/home"; }} aria-label="回到 DaiOne 首頁">
+            <h1 class="sr-only">DaiOne</h1>
+            <Wordmark />
+          </button>
+          <span class="status-chip" role="status">{online ? "連線中" : "離線模式"}{manifest?.version ? ` · 資料 ${manifest.version}` : ""}</span>
         </div>
       </header>
       <div class={"banner" + (mapMode || tab === "home" ? " compact" : "")} role="note">
@@ -1195,31 +1281,40 @@ export function App() {
         ) : null}
 
         {bootMap ? (
-          <section class="map-shell">
+          <section class={"map-shell" + ((nearSheet || selected) ? " sheet-" + sheetSnap : "")}>
             <div class="map-toolbar no-print">
               <button class="primary locate-main" onClick={locate} disabled={locateBusy}>
+                <Icon name="locate" size={18} />
                 {locateBusy ? "定位中…" : "一鍵定位"}
               </button>
-              <button onClick={() => { setLayerPanel((v) => !v); setNearSheet(false); }} aria-expanded={layerPanel}>圖層</button>
+              <button onClick={() => { setLayerPanel((v) => !v); setNearSheet(false); }} aria-expanded={layerPanel}>
+                <Icon name="layers" size={18} />
+                圖層
+              </button>
               <button onClick={() => { setPickMode((v) => !v); setShowFallback(true); }}>
                 {pickMode ? "取消選點" : "地圖選點"}
               </button>
-              <button onClick={downloadBasemap}>下載此縣市底圖</button>
+              <button onClick={downloadBasemap}>下載底圖</button>
             </div>
             {layerPanel ? (
               <div class="layer-sheet" role="group" aria-label="圖層">
-                <p class="muted layer-note">核安計畫區由公告村里名單套疊村里界產生。公告 111-02-10，114-07-16 檢討後範圍不變。</p>
-                <p class="muted layer-note">斷層敏感區是公告範圍，不是斷層線。未下載時請到「更多」下載。</p>
+                <details class="layer-note">
+                  <summary>圖層說明</summary>
+                  <p class="muted">核安計畫區由公告村里名單套疊村里界產生。公告 111-02-10，114-07-16 檢討後範圍不變。</p>
+                  <p class="muted">斷層敏感區是公告範圍，不是斷層線。未下載時請到「更多」下載。</p>
+                  <p class="muted">配售站與供水站只含本次取得的官方清冊。沒有座標的站點不會出現在地圖上。供水站狀態以官方公告為準。</p>
+                </details>
                 {layerOn.fault && !data?.["fault-zones.geojson"] ? <button onClick={downloadFaults}>下載選用的斷層敏感區圖層</button> : null}
                 {layerOn.gas && !data?.["gas.json"] ? <button onClick={downloadGas}>下載選用的中油加油站</button> : null}
-                <p class="muted layer-note">配售站與供水站只含本次取得的官方清冊。沒有座標的站點不會出現在地圖上。供水站狀態以官方公告為準。</p>
-                {LAYERS.map(([key, label]) => (
+                {LAYERS.map(([key, label, color]) => (
                   <label key={key}>
                     <input
                       type="checkbox"
                       checked={!!layerOn[key]}
                       onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
                     />
+                    <span class="layer-dot" style={{ background: color }} aria-hidden="true"></span>
+                    <Icon name={layerIcon(key)} size={18} />
                     {label}
                   </label>
                 ))}
@@ -1258,8 +1353,8 @@ export function App() {
               </div>
             ) : null}
             <div id="map" ref={mapNode} role="application" aria-label="離線地圖"></div>
-            <button class="locate-fab primary" onClick={locate} disabled={locateBusy}>
-              {locateBusy ? "定位中…" : "一鍵定位"}
+            <button class="locate-fab primary" onClick={locate} disabled={locateBusy} aria-label={locateBusy ? "定位中" : "一鍵定位"}>
+              <Icon name="locate" size={22} />
             </button>
             {locateError || showFallback ? (
               <div class="fallback-sheet card">
@@ -1285,37 +1380,58 @@ export function App() {
                 </div>
               </div>
             ) : null}
-            {nearSheet && here ? (
-              <div class="near-sheet">
-                <div class="row" style="justify-content:space-between">
-                  <strong>附近地點 · {here.label}</strong>
-                  <button onClick={() => setNearSheet(false)}>收合</button>
-                </div>
-                {nearGroups.map((group) => (
-                  <div key={group.key}>
-                    <h3>{group.label}</h3>
-                    {group.items.length ? group.items.map((item) => (
-                      <button
-                        class="near-item"
-                        key={item.id}
-                        onClick={() => {
-                          setSelected(item);
-                          mapRef.current?.flyTo({ center: [item.lon, item.lat], zoom: 16 });
-                        }}
-                      >
-                        <strong>{item.name}</strong>
-                        <span>{formatDistance(item.meters)} · 向{item.dirLabel}</span>
-                      </button>
-                    )) : <p class="muted">附近沒有可用的{group.label}資料。</p>}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-            {selected && !layerPanel && !nearSheet && !(locateError || showFallback) ? (
-              <div class="place-sheet">
-                <button onClick={() => setSelected(null)}>關閉地點</button>
-                <PlaceCard place={selected} />
-              </div>
+            {(nearSheet || selected) && !layerPanel && !(locateError || showFallback) ? (
+              <MapSheet snap={sheetSnap} onSnap={setSheetSnap}>
+                {selected ? (
+                  <>
+                    <div class="row" style="justify-content:space-between">
+                      <button onClick={() => { setSelected(null); if (here) setNearSheet(true); }}>回附近清單</button>
+                      <button onClick={() => { setSelected(null); setNearSheet(false); }}>收合</button>
+                    </div>
+                    <PlaceCard
+                      place={selected}
+                      onCopy={async () => {
+                        const text = selected.address || selected.name;
+                        const ok = await copyText(text);
+                        setToast(ok ? "地址已複製，可以貼給家人" : "這支手機無法自動複製，請長按地址");
+                      }}
+                      onOpen={() => {
+                        if (!Number.isFinite(selected.lat) || !Number.isFinite(selected.lon)) return;
+                        window.open(`https://www.google.com/maps/search/?api=1&query=${selected.lat},${selected.lon}`, "_blank", "noopener");
+                      }}
+                    />
+                  </>
+                ) : here ? (
+                  <>
+                    <div class="row" style="justify-content:space-between">
+                      <strong>附近地點 · {here.label}</strong>
+                      <button onClick={() => setNearSheet(false)}>收合</button>
+                    </div>
+                    <p class="muted">別慌，先看最近的避難處。</p>
+                    {nearGroups.map((group) => (
+                      <div key={group.key}>
+                        <h3>{group.label}</h3>
+                        {group.items.length ? group.items.map((item) => (
+                          <button
+                            class="near-item"
+                            key={item.id}
+                            onClick={() => {
+                              setSelected({ ...item, type: group.key });
+                              setSheetSnap("full");
+                              mapRef.current?.flyTo({ center: [item.lon, item.lat], zoom: 16 });
+                            }}
+                          >
+                            <strong>{item.name}</strong>
+                            <span>{formatDistance(item.meters)} · 向{item.dirLabel}</span>
+                          </button>
+                        )) : <p class="muted">這附近還沒有可用的{group.label}資料。</p>}
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <p class="muted">先定位，或在地圖上選一個位置，附近的避難處就會列在這裡。</p>
+                )}
+              </MapSheet>
             ) : null}
             <p class="map-attr muted">
               {basemapNote || "未下載縣市底圖時，顯示官方行政區界。"}
@@ -1325,17 +1441,34 @@ export function App() {
           </section>
         ) : null}
 
-        {tab === "home" ? (
-          <EasyHome
-            onNear={() => { setNearType("shelters"); location.hash = "#/near"; }}
-            onGuide={() => { location.hash = "#/guide"; }}
-            onKit={() => {
-              location.hash = "#/guide";
-              setTimeout(() => document.getElementById("kit-checklist")?.scrollIntoView({ block: "start" }), 60);
-            }}
-            onFamily={() => { location.hash = "#/more"; }}
-            onReady={() => { location.hash = "#/ready"; }}
-          />
+        {ready && tab === "home" ? (
+          easyMode ? (
+            <EasyHome
+              onNear={() => { setNearType("shelters"); location.hash = "#/map"; setNearSheet(true); }}
+              onGuide={() => { location.hash = "#/guide"; }}
+              onKit={() => { location.hash = "#/kit"; }}
+              onFamily={() => { location.hash = "#/more"; }}
+              onReady={() => { location.hash = "#/ready"; }}
+            />
+          ) : (
+            <HomeScreen
+              manifest={manifest}
+              ready={ready}
+              kit={kit}
+              family={family}
+              persistState={persistState}
+              onNear={() => {
+                location.hash = "#/map";
+                setNearSheet(true);
+                setSheetSnap("mid");
+                if (!here) locate();
+              }}
+              onSearch={() => { location.hash = "#/search"; }}
+              onGuide={() => { location.hash = "#/guide"; }}
+              onKit={() => { location.hash = "#/kit"; }}
+              onReady={() => { location.hash = "#/ready"; }}
+            />
+          )
         ) : null}
 
         {tab === "ready" ? (
@@ -1389,7 +1522,18 @@ export function App() {
               </button>
             ))) : null}
             <div class="stack">
-              {indexReady && query.trim() && results.length === 0 && !(query.includes("附近") && here) ? <p class="card">沒有符合「{query}」的結果。可改搜縣市、設施名稱，或臺／台其中一種寫法。</p> : null}
+              {indexReady && query.trim() && results.length === 0 && !(query.includes("附近") && here) ? (
+                <div class="card empty-state">
+                  <EmptyArt kind="search" />
+                  <p>巷子裡沒找到「{query}」。可改搜縣市、設施名稱，或臺／台其中一種寫法。</p>
+                </div>
+              ) : null}
+              {!query.trim() ? (
+                <div class="empty-state">
+                  <EmptyArt />
+                  <p>輸入地名、超商附近的設施，或巷弄裡的避難處。</p>
+                </div>
+              ) : null}
               {results.map((hit) => (
                 <button
                   class="result card"
@@ -1400,6 +1544,7 @@ export function App() {
                       setSelected(rec);
                       setHandbookHit(null);
                       setNearSheet(false);
+                      setSheetSnap("full");
                       if (rec && Number.isFinite(rec.lat) && Number.isFinite(rec.lon)) {
                         mapRef.current?.flyTo({ center: [rec.lon, rec.lat], zoom: 16 });
                       }
@@ -1435,7 +1580,12 @@ export function App() {
             <div class="row">
               <button class="primary" onClick={locate} disabled={locateBusy}>{locateBusy ? "定位中…" : "一鍵定位"}</button>
             </div>
-            {!here ? <p class="card">還沒有位置，所以沒有附近清單。請按一鍵定位，或手動選擇縣市。</p> : null}
+            {!here ? (
+              <div class="card empty-state">
+                <EmptyArt />
+                <p>還沒有位置，所以沒有附近清單。請按一鍵定位，或手動選擇縣市。</p>
+              </div>
+            ) : null}
             {locateError ? <p class="card" role="alert">{locateError}</p> : null}
             <label class="field">
               手動選擇縣市
@@ -1473,9 +1623,6 @@ export function App() {
 
         {tab === "guide" ? (
           <Guides
-            kit={kit}
-            onKit={saveKit}
-            reminders={reminders}
             manifest={manifest}
             handbookRoot={handbookRoot}
             onLink={openGuideLink}
@@ -1483,6 +1630,10 @@ export function App() {
             onDownloadAudio={downloadAlertAudio}
             shareStatus={shareStatus}
           />
+        ) : null}
+
+        {tab === "kit" ? (
+          <KitChecklist items={kit} onChange={saveKit} reminders={reminders} />
         ) : null}
 
         {tab === "more" ? (
@@ -1520,12 +1671,14 @@ export function App() {
         ) : null}
       </main>
       <nav class="tabs" aria-label="主要功能">
-        {TABS.map(([id, label]) => (
+        {TABS.map(([id, label, icon]) => (
           <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
+            <Icon name={icon} size={20} />
             {label}
           </button>
         ))}
       </nav>
+      {toast ? <div class="toast" role="status">{toast}</div> : null}
     </>
   );
 }
@@ -1557,14 +1710,20 @@ function DownloadPanel({ progress, onDownload, onImport, persistState, installEv
   );
 }
 
-function PlaceCard({ place }) {
+function PlaceCard({ place, onCopy, onOpen }) {
+  const kind = place.type || "";
   return (
     <article class="card">
+      <span class={"place-badge " + kind}>{layerLabel(kind) || "地點"}</span>
       <h2>{place.name}</h2>
       <p>{place.address || "官方清單未列地址"}</p>
       {place.grade ? <p>緊急醫療能力：{place.grade}</p> : null}
       {place.meters != null ? <p>{formatDistance(place.meters)} · 向{place.dirLabel}</p> : null}
       {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋，不放到地圖上。{place.geocode ? ` ${place.geocode}` : ""}</p> : null}
+      <div class="place-actions">
+        {onCopy ? <button onClick={onCopy}><Icon name="copy" size={18} /> 複製地址</button> : null}
+        {onOpen && Number.isFinite(place.lat) && Number.isFinite(place.lon) ? <button onClick={onOpen}><Icon name="external" size={18} /> 用其他地圖開啟</button> : null}
+      </div>
       <PlaceMeta place={place} />
     </article>
   );
@@ -1585,18 +1744,19 @@ function PlaceMeta({ place }) {
   );
 }
 
-function Guides({ kit, onKit, reminders, manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus }) {
+function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus }) {
   return (
     <section>
-      <KitChecklist items={kit} onChange={onKit} reminders={reminders} />
+      <p class="muted">避難包清單在「避難包」分頁。這裡的步驟都照官方原文，方便你對照。</p>
+      <button onClick={() => { location.hash = "#/kit"; }}>打開避難包清單</button>
       <h2>情境速查卡</h2>
       <p class="muted">每一步都摘錄官方手冊或消防署、警政與災害防救公開頁，並標頁碼或網址。這不是本庫自行撰寫的建議。</p>
       {QUICK_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
           <h3>{card.title}</h3>
-          {card.steps.map((step) => (
+          {card.steps.map((step, index) => (
             <div class="quote step" key={step.text}>
-              <p>{step.text}</p>
+              <p><span class="step-num">{index + 1}</span>{step.text}</p>
               <p class="muted">來源：{step.source}，{step.page}。<a href={step.url}>官方頁面</a></p>
             </div>
           ))}
@@ -1705,10 +1865,14 @@ function KitChecklist({ items, onChange, reminders }) {
 
   return (
     <article class="card kit" id="kit-checklist">
-      <h2>避難包待辦清單</h2>
-      <p class="muted">預設項目文字取自《全民國防應變手冊》第 8–9 頁。勾選、數量與效期只存在這支手機。</p>
-      <div class="progress" aria-hidden="true"><span style={{ width: `${progress.pct}%` }} /></div>
-      <p>已完成 {progress.done} / {progress.total}（{progress.pct}%）</p>
+      <div class="kit-head">
+        <div class="ready-ring" style={{ "--pct": progress.pct }} aria-hidden="true">{progress.pct}%</div>
+        <div>
+          <h2>避難包待辦清單</h2>
+          <p class="muted">預設項目文字取自《全民國防應變手冊》第 8–9 頁。勾選、數量與效期只存在這支手機。</p>
+          <p>已完成 {progress.done} / {progress.total}（{progress.pct}%）</p>
+        </div>
+      </div>
       {reminders.length ? (
         <div class="reminders" role="status">
           <strong>效期提醒</strong>
@@ -1793,13 +1957,78 @@ function KitChecklist({ items, onChange, reminders }) {
 function EasyHome({ onNear, onGuide, onKit, onFamily, onReady }) {
   return (
     <section class="easy-home">
-      <h2>要做什麼</h2>
+      <h2>{greetingNow()}</h2>
+      <p>別慌，先看最近的避難處。</p>
       <button class="primary" onClick={onNear}>附近避難</button>
       <button class="primary" onClick={onGuide}>指引</button>
       <button class="primary" onClick={onKit}>避難包</button>
       <button class="primary" onClick={onFamily}>家庭卡</button>
       <button onClick={onReady}>離線準備檢查</button>
     </section>
+  );
+}
+
+function HomeScreen({ manifest, ready, kit, family, persistState, onNear, onSearch, onGuide, onKit, onReady }) {
+  const progress = kitProgress(kit);
+  const familyOk = Object.values(family || {}).some((value) => String(value || "").trim());
+  const checks = [ready, progress.pct >= 100, familyOk, persistState === "已持久保存"];
+  const pct = Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  const updated = localStorage.getItem("offline-prep-updated-at") || manifest?.generatedAt;
+  return (
+    <section>
+      <article class="home-hero">
+        <p class="muted greet">{greetingNow()}</p>
+        <div class="hero-top">
+          <IslandMark size={54} />
+          <div class="hero-copy">
+            <h2>別慌，先看最近的避難處</h2>
+            <p class="muted">資料 {manifest?.version || "尚未下載"} · {formatWhen(updated)}</p>
+          </div>
+          <div class="ready-meter">
+            <div class="ready-ring" style={{ "--pct": pct }} aria-label={`離線就緒 ${pct}%`}>{pct}%</div>
+            <span class="muted">就緒</span>
+          </div>
+        </div>
+        <RidgeArt />
+      </article>
+      <div class="home-actions">
+        <button class="primary" onClick={onNear}>附近避難</button>
+      </div>
+      <div class="tile-grid">
+        <button class="tile" onClick={onSearch}><Icon name="search" /><strong>搜尋地點</strong><span class="muted">巷弄、名稱、地址</span></button>
+        <button class="tile" onClick={onGuide}><Icon name="guide" /><strong>官方指引</strong><span class="muted">步驟都附出處</span></button>
+        <button class="tile" onClick={onKit}><Icon name="kit" /><strong>避難包</strong><span class="muted">已完成 {progress.pct}%</span></button>
+        <button class="tile" onClick={onReady}><Icon name="home" /><strong>離線準備</strong><span class="muted">確認資料還在</span></button>
+      </div>
+    </section>
+  );
+}
+
+function MapSheet({ snap, onSnap, children }) {
+  const startY = useRef(null);
+  function onPointerDown(event) {
+    startY.current = event.clientY;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  function onPointerUp(event) {
+    if (startY.current == null) return;
+    const dy = event.clientY - startY.current;
+    startY.current = null;
+    if (dy < -36) onSnap(snap === "peek" ? "mid" : "full");
+    else if (dy > 36) onSnap(snap === "full" ? "mid" : "peek");
+  }
+  return (
+    <div class="map-sheet" data-snap={snap} role="dialog" aria-label="附近與地點">
+      <div
+        class="sheet-grab"
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        aria-hidden="true"
+      >
+        <div class="sheet-handle"></div>
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -2010,8 +2239,8 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         )}
         {removeDone ? <p role="status">{removeDone}</p> : null}
         <h3>從主畫面移除 App</h3>
-        <p>iPhone：回到主畫面，長按「離線防災」圖示，點「移除 App」，再選「從主畫面移除」或「刪除 App」。</p>
-        <p>Android：長按「離線防災」圖示，選「解除安裝」或「移除」。若是 Chrome 安裝的應用程式，也可到系統設定的應用程式清單移除。</p>
+        <p>iPhone：回到主畫面，長按「DaiOne」圖示，點「移除 App」，再選「從主畫面移除」或「刪除 App」。</p>
+        <p>Android：長按「DaiOne」圖示，選「解除安裝」或「移除」。若是 Chrome 安裝的應用程式，也可到系統設定的應用程式清單移除。</p>
         <p class="muted">只移除主畫面圖示不會自動清掉瀏覽器裡已下載的資料。若要清資料，請先用上面的「移除離線資料」。</p>
       </article>
 
@@ -2046,7 +2275,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
 function findPlace(bundle, id) {
   for (const [key] of LAYERS) {
     const rec = (bundle[key + ".json"]?.records || []).find((r) => r.id === id);
-    if (rec) return rec;
+    if (rec) return { ...rec, type: rec.type || key };
   }
   return null;
 }

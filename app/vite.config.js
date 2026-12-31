@@ -7,20 +7,21 @@ export default defineConfig({
     preact(),
     VitePWA({
       registerType: "prompt",
-      includeAssets: ["icons/icon-192.png", "icons/icon-512.png"],
+      includeAssets: ["icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"],
       manifest: {
-        name: "離線防災",
-        short_name: "離線防災",
+        name: "DaiOne",
+        short_name: "DaiOne",
         description: "離線查詢避難處所、防空避難、AED 與官方防災指引。不能取代國家級警報。",
         lang: "zh-Hant-TW",
         start_url: "./",
         scope: "./",
         display: "standalone",
-        background_color: "#10231c",
-        theme_color: "#10231c",
+        background_color: "#f6f1e7",
+        theme_color: "#f6f1e7",
         icons: [
           { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },
       workbox: {

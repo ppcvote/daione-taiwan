@@ -87,7 +87,7 @@ export const QUICK_CARDS = [
     id: "card-supply",
     title: "封鎖與物資短缺",
     scenario: "封鎖物資短缺",
-    links: [{ label: "打開避難包清單", action: "guide", layer: "" }],
+    links: [{ label: "打開避難包清單", action: "kit", layer: "" }],
     steps: [
       { text: "敵軍封鎖臺海空中、海上交通航線，影響經濟原物料進出口及民生物資正常供應。", ...DEFENSE, page: "24" },
       { text: "若暫時於家中避難，可能遭遇停水停電、糧食短缺情形，可比照緊急避難包內容做好下列準備：3 日份以上的食物及飲水。", ...DEFENSE, page: "9" },
