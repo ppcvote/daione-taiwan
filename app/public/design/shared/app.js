@@ -23,6 +23,7 @@
     supply: '<path d="M8 4h8v4H8z"/><path d="M7 8h10l1 12H6L7 8Z"/>',
     list: '<path d="M8 7h12M8 12h12M8 17h12"/><path d="M4 7h.01M4 12h.01M4 17h.01"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    phone: '<path d="M7 3.8h3.2l1 4.2-2 1.2a12 12 0 0 0 5.6 5.6l1.2-2 4.2 1V17a2 2 0 0 1-2.2 2A15.5 15.5 0 0 1 5 6a2 2 0 0 1 2-2.2Z"/>',
   };
 
   function icon(name) {
@@ -111,7 +112,7 @@
       '<text x="28" y="110" class="map-street">信義路</text>' +
       '<text x="18" y="200" class="map-street">新生南路</text>' +
       '<circle cx="' + me[0] + '" cy="' + me[1] + '" r="8" class="map-me"/>' +
-      '<text x="' + (me[0] + 12) + '" y="' + (me[1] - 8) + '" class="map-you">你在這裡</text>' +
+      '<text x="' + (me[0] + 16) + '" y="' + (me[1] + 24) + '" class="map-you">你在這裡</text>' +
       marks +
       "</svg>";
   }
@@ -139,9 +140,10 @@
     const nearId = D.nearest[id];
     const near = nearId ? D.places[nearId] : null;
     const steps = g.steps.map(function (st, i) {
-      return '<li><span class="num">' + (i + 1) + "</span><div><p>" + esc(st.text) + '</p><small>' + esc(st.source) + " · 第 " + esc(st.page) + " 頁</small></div></li>";
+      const cite = /^\d+$/.test(st.page) ? esc(st.source) + " · 第 " + esc(st.page) + " 頁" : esc(st.source) + " · " + esc(st.page);
+      return '<li><span class="num">' + (i + 1) + "</span><div><p>" + esc(st.text) + "</p><small>" + cite + "</small></div></li>";
     }).join("");
-    return topbar(g.title, "#/home") +
+    return topbar(g.title, backHash || "#/home") +
       '<main class="page">' +
       "<h2>" + esc(g.now) + "</h2>" +
       '<p class="lead">' + (near ? "先到最近能去的地方，再照下面的步驟做。" : "先照下面的步驟做。") + "</p>" +
@@ -155,7 +157,7 @@
 
   function guide(id) {
     const g = D.guides[id] || D.guides.air;
-    return topbar("完整說明", "#/go/" + id) +
+    return topbar("完整說明", backHash || ("#/go/" + id)) +
       '<main class="page">' +
       "<h2>" + esc(g.title) + "</h2>" +
       g.full.map(function (t) { return "<p class=\"quote\">" + esc(t) + "</p>"; }).join("") +
@@ -166,6 +168,8 @@
   var sheetOpen = true;
   var cat = "shelter";
   var advanced = false;
+  var trail = ["#/home"];
+  var backHash = "#/home";
 
   function mapPage() {
     const ids = D.lists[cat];
@@ -176,7 +180,7 @@
     const list = ids.map(function (id, i) {
       return '<div class="sheet-row"><span class="badge">' + (i + 1) + "</span>" + placeCard(D.places[id], i === 0) + "</div>";
     }).join("");
-    return topbar("附近", "#/home") +
+    return topbar("附近", backHash || "#/home") +
       '<main class="page map-page">' +
       '<p class="ask-sm">地圖上要看什麼</p>' +
       '<div class="chips">' + chips + "</div>" +
@@ -192,14 +196,14 @@
   function place(id) {
     const p = D.places[id] || D.places["air-1"];
     const open = sessionStorage.getItem("dir-" + dir) === p.id;
-    return topbar(p.kind, "#/map") +
+    return topbar(p.kind, backHash || "#/map") +
       '<main class="page">' +
       "<h2 class=\"place-title\">" + esc(p.name) + "</h2>" +
       '<p class="place-walk big">' + placeLine(p) + "</p>" +
       "<p>" + esc(p.address) + "</p>" +
       "<p>" + esc(p.detail) + "</p>" +
       '<p class="quiet">' + esc(p.note) + "</p>" +
-      (p.phone ? '<p>電話 ' + esc(p.phone) + "</p>" : "") +
+      (p.phone ? '<a class="secondary" href="tel:' + esc(p.phone.replace(/[^\d+]/g, "")) + '">' + icon("phone") + "<span>打電話 " + esc(p.phone) + "</span></a>" : "") +
       '<button type="button" class="primary" id="show-dir">' + icon("pin") + "<span>看走路方向</span></button>" +
       (open ? '<div class="dirbox"><p>從你現在的位置' + esc(p.dir) + "走，" + esc(p.walk).replace("走路", "") + "。</p><p>目的地：" + esc(p.address) + "。</p><p>到了以後，找現場標示，並聽從工作人員。</p></div>" : "") +
       '<a class="secondary" href="#/map">' + icon("map") + "<span>回到附近清單</span></a>" +
@@ -217,7 +221,7 @@
       return head + '<button type="button" class="kit-row' + (on ? " is-on" : "") + '" data-kit="' + it.id + '">' +
         icon(on ? "check" : "bag") + "<span>" + esc(it.label) + "</span><em>" + (on ? "已準備" : "還沒準備") + "</em></button>";
     }).join("");
-    return topbar("避難包", "#/home") +
+    return topbar("避難包", backHash || "#/home") +
       '<main class="page">' +
       "<p>已準備 " + (D.kit.length - left.length) + " 項，還有 " + left.length + " 項。</p>" +
       '<p class="quiet">項目依全民國防應變手冊第 8、9 頁。每半年檢查一次。</p>' +
@@ -227,7 +231,7 @@
   }
 
   function more() {
-    return topbar("更多", "#/home") +
+    return topbar("更多", backHash || "#/home") +
       '<main class="page">' +
       '<section class="card"><h2>離線資料</h2><p>離線資料已備妥。沒有網路時，仍可查看附近地點和說明。</p><p>資料更新日期：2026年12月31日</p></section>' +
       '<section class="card"><h2>使用說明</h2><p>本服務提供平時準備和緊急時的參考，不能取代官方警報。</p><p>遇到緊急狀況，請依警報聲、國家級警報、村里廣播，以及警察、消防、民防人員的引導行動。</p><p>地圖和地點可能有誤差，請以現場標示和官方公告為準。</p></section>' +
@@ -239,6 +243,12 @@
   }
 
   function render() {
+    const now = location.hash || "#/home";
+    if (trail[trail.length - 1] !== now) {
+      if (trail.length > 1 && trail[trail.length - 2] === now) trail.pop();
+      else trail.push(now);
+    }
+    backHash = trail.length > 1 ? trail[trail.length - 2] : "#/home";
     const r = parse();
     let html = "";
     if (r.name === "go") html = scenario(r.id || "air");

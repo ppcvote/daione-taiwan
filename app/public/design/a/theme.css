@@ -11,7 +11,6 @@ body { background: #f2f2f7; color: #1c1c1e; }
 .scenarios { gap: 0; background: #fff; border-radius: 0.9rem; overflow: hidden; box-shadow: 0 0 0 1px #e5e5ea; }
 .scenario { border-radius: 0; box-shadow: none; border-bottom: 1px solid #e5e5ea; }
 .scenario:last-child { border-bottom: 0; }
-.scenario small { display: none; }
 .place { box-shadow: 0 0 0 1px #e5e5ea; }
 .place-kind { color: #0a4fbf; }
 .primary { background: #0a4fbf; color: #fff; border-radius: 0.9rem; font-weight: 700; }
@@ -30,7 +29,7 @@ body { background: #f2f2f7; color: #1c1c1e; }
 .kit-row { box-shadow: 0 0 0 1px #e5e5ea; }
 .kit-row.is-on { background: #eef5ff; }
 .kit-row em { color: #3a3a3c; }
-.tabs { background: rgba(255,255,255,0.96); border-top: 1px solid #d1d1d6; }
+.tabs { background: #ffffff; border-top: 1px solid #d1d1d6; }
 .tab { color: #3a3a3c; }
 .tab.is-on { color: #0a4fbf; font-weight: 700; }
 .primary-note { font-weight: 700; }
