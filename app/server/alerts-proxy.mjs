@@ -9,6 +9,26 @@ const TTL_MS = 60_000;
 const UA = "DaiOne-offline-prep/1.0 (public alert display; no user data)";
 
 let cache = { at: 0, body: null };
+const RATE_WINDOW_MS = 60_000;
+const RATE_LIMIT = 30;
+const rateHits = new Map();
+
+export function allowAlertsRequest(key, now = Date.now()) {
+  const fresh = (rateHits.get(key) || []).filter((stamp) => now - stamp < RATE_WINDOW_MS);
+  if (fresh.length >= RATE_LIMIT) {
+    rateHits.set(key, fresh);
+    return false;
+  }
+  fresh.push(now);
+  rateHits.set(key, fresh);
+  return true;
+}
+
+function clientKey(req) {
+  const forwarded = req.headers?.["x-forwarded-for"];
+  const raw = (typeof forwarded === "string" ? forwarded.split(",")[0] : "") || req.socket?.remoteAddress || "local";
+  return String(raw).trim() || "local";
+}
 
 function textOf(xml, tag) {
   const match = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`));
@@ -131,6 +151,15 @@ export async function handleAlertsRequest(req, res) {
     res.statusCode = 405;
     res.setHeader("Allow", "GET, HEAD");
     res.end();
+    return;
+  }
+  // Query strings never choose the upstream. The handler only fetches the fixed feed and CAP prefix.
+  if (!allowAlertsRequest(clientKey(req))) {
+    res.statusCode = 429;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Retry-After", "60");
+    res.end(JSON.stringify({ error: "rate-limited" }));
     return;
   }
   try {

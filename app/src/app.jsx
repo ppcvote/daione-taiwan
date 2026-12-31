@@ -15,6 +15,7 @@ import { bundleHasCore, corePathForLogical, firstPackBytes, firstPackPaths, form
 import { OFFLINE_BASELINE, countVisit, offlineStatus, shouldOfferCountyPack } from "./online.js";
 import { ShareScreen } from "./share-screen.jsx";
 import { t } from "./i18n.js";
+import { CONTENT_LOCALES, contentLocale, coverageReport, extrasFor, officialFor, uiLocale } from "./official-text.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
 import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
@@ -29,11 +30,114 @@ import { reviewLabel } from "./review.js";
 import { APP_VERSION } from "./version.js";
 
 const TABS = [
-  ["home", "首頁", "home"],
-  ["map", "附近", "map"],
-  ["kit", "準備", "kit"],
-  ["more", "更多", "more"],
+  ["home", "tab.home", "home"],
+  ["map", "tab.map", "map"],
+  ["kit", "tab.kit", "kit"],
+  ["more", "tab.more", "more"],
 ];
+
+function statusLabel(text, ui) {
+  if (text === "已可離線") return t("status.offlineReady", ui);
+  if (text === "尚未離線") return t("status.notOffline", ui);
+  if (text === "線上模式，尚未離線") return t("status.online", ui);
+  return text;
+}
+
+function reviewText(id, ui) {
+  const label = reviewLabel(id);
+  return label === "未審閱" ? t("review.unreviewed", ui) : label;
+}
+
+function cardTitle(id, fallback, ui) {
+  const key = "card." + id;
+  const translated = t(key, ui);
+  return translated === key ? fallback : translated;
+}
+
+function LanguagePicker({ locale, onChange }) {
+  const ui = uiLocale(locale);
+  return (
+    <section class="card lang-picker no-print" aria-label={t("lang.label", ui)}>
+      <h2>{t("lang.label", ui)}</h2>
+      <p class="muted">{locale === "en" ? t("lang.note", ui) : t("lang.uiChinese", ui)}</p>
+      <div class="lang-grid">
+        {CONTENT_LOCALES.map((item) => (
+          <button
+            key={item.id}
+            class={locale === item.id ? "primary" : ""}
+            aria-pressed={locale === item.id}
+            onClick={() => onChange(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function CitedPassage({ locale, quoteKey, text, source, page, url }) {
+  const ui = uiLocale(locale);
+  const hit = officialFor(locale, quoteKey);
+  const shown = hit || { text, source, page, url, language: "zh-Hant" };
+  return (
+    <div class="quote" lang={hit ? hit.language : "zh-Hant"}>
+      {locale !== "zh-TW" && !hit ? <p class="fallback-note">{t("quote.fallback", ui)}</p> : null}
+      <p>{shown.text} <span class="muted">{String(shown.page).includes("（") ? shown.page : `（${shown.page}）`}</span></p>
+      <p class="muted">{shown.source}{shown.date ? ` · ${shown.date}` : ""} · <a href={shown.url || url}>{t("quote.sourceLink", ui)}</a></p>
+    </div>
+  );
+}
+
+function CompanionQuotes({ locale, cardId }) {
+  const ui = uiLocale(locale);
+  const rows = extrasFor(locale, cardId);
+  if (!rows.length) return null;
+  return (
+    <div class="stack companion">
+      {rows.map((row) => (
+        <div class="quote" key={row.url + row.text} lang={row.language}>
+          <p class="muted">{t("quote.companion", ui)}</p>
+          <p>{row.text}</p>
+          <p class="muted">{row.source} · {row.page} · {row.date} · <a href={row.url}>{t("quote.sourceLink", ui)}</a></p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CoverageTable({ locale }) {
+  const ui = uiLocale(locale);
+  const report = coverageReport();
+  return (
+    <div class="stack">
+      <h3>{t("coverage.title", ui)}</h3>
+      <p class="muted">{t("coverage.note", ui)}</p>
+      <ul>
+        {CONTENT_LOCALES.map((item) => (
+          <li key={item.id}>{item.label}：{report[item.id].translated} / {report[item.id].passages} {t("coverage.line", ui)} {report[item.id].extras} {t("coverage.extras", ui)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PrivacyScreen({ locale }) {
+  const ui = uiLocale(locale);
+  return (
+    <section class="stack">
+      <h2>{t("privacy.title", ui)}</h2>
+      <article class="card stack">
+        <p>{t("privacy.p1", ui)}</p>
+        <p>{t("privacy.p2", ui)}</p>
+        <p>{t("privacy.p3", ui)}</p>
+        <p>{t("privacy.p4", ui)}</p>
+        <p>{t("privacy.p5", ui)}</p>
+        <p>{t("privacy.p6", ui)}</p>
+      </article>
+    </section>
+  );
+}
 
 const LAYERS = [
   ["shelters", "避難收容", "#1f7a4d"],
@@ -258,6 +362,7 @@ function locateMessage(err) {
 }
 
 export function App() {
+  const [locale, setLocale] = useState(() => contentLocale(localStorage.getItem("offline-prep-locale") || "zh-TW"));
   const [tab, setTab] = useState(route());
   const [pageId, setPageId] = useState(routeId());
   const [theme, setTheme] = useState(localStorage.getItem("theme") || "system");
@@ -405,6 +510,15 @@ export function App() {
     localStorage.setItem("easy-mode", easyMode ? "1" : "0");
     localStorage.setItem("elder-mode", elderMode ? "1" : "0");
   }, [largeText, highContrast, easyMode, elderMode]);
+
+  useEffect(() => {
+    document.documentElement.lang = locale === "en" ? "en" : locale === "zh-TW" ? "zh-Hant-TW" : locale;
+    localStorage.setItem("offline-prep-locale", locale);
+  }, [locale]);
+
+  function saveLocale(next) {
+    setLocale(contentLocale(next));
+  }
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -1703,11 +1817,11 @@ export function App() {
             <h1 class="sr-only">DaiOne</h1>
             <Wordmark />
           </button>
-          <span class="status-chip" role="status">{statusText}</span>
+          <span class="status-chip" role="status">{statusLabel(statusText, uiLocale(locale))}</span>
         </div>
       </header>
       {mapMode ? null : (
-        <p class="quiet-note">這不是官方政府服務。緊急時請聽警報和現場人員指示。{stale ? " 資料可能過時，請以現場標示與官方公告為準。" : ""}</p>
+        <p class="quiet-note">{t("quiet.note", uiLocale(locale))}{stale ? t("stale.note", uiLocale(locale)) : ""}</p>
       )}
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
@@ -1716,13 +1830,13 @@ export function App() {
         {progress ? (
           <p class="card" role="status">正在下載{progress.tier === "core" ? t("download.core") : t("download.first")}：{progress.label}（{progress.done}/{progress.total}）</p>
         ) : null}
-        {placeBusy ? <p class="card" role="status">正在取得這次查詢需要的地點資料。</p> : null}
+        {placeBusy ? <p class="card" role="status">{t("place.loading", uiLocale(locale))}</p> : null}
         {!online && !packReady && tab !== "guide" && tab !== "kit" ? (
           <p class="card" role="status">{OFFLINE_BASELINE}</p>
         ) : null}
         {needCounty && (tab === "map" || tab === "near" || tab === "search" || tab === "go" || tab === "more" || tab === "home") ? (
           <section class="card stack">
-            <p>還不知道你在哪一個縣市。選一個縣市後，只取這個縣市這次需要的地點。</p>
+            <p>{t("place.needCounty", uiLocale(locale))}</p>
             <div class="county-grid">
               {COUNTY_CHOICES.map((county) => (
                 <button key={county} onClick={() => { setNeedCounty(false); setPackCounty(county); setManualCounty(county); localStorage.setItem("offline-prep-county", county); ensurePlaceData({ county }); }}>{county}</button>
@@ -1920,7 +2034,8 @@ export function App() {
 
         {tab === "home" ? (
           <>
-            <AlertsPanel county={hereCounty || manualCounty || packCounty} online={online} />
+            <LanguagePicker locale={locale} onChange={saveLocale} />
+            <AlertsPanel locale={locale} county={hereCounty || manualCounty || packCounty} online={online} />
             <StoragePanel
               evicted={evicted}
               refreshDue={refreshDue}
@@ -1933,6 +2048,7 @@ export function App() {
               onDismissRefresh={() => setRefreshDue(false)}
             />
             <HomeScreen
+              locale={locale}
               here={here}
               kit={kit}
               easyMode={easyMode}
@@ -1968,6 +2084,7 @@ export function App() {
 
         {tab === "go" ? (
           <ScenarioScreen
+            locale={locale}
             plainDefault={elderMode || easyMode}
             id={pageId}
             ready={ready}
@@ -2152,6 +2269,7 @@ export function App() {
 
         {tab === "guide" ? (
           <Guides
+            locale={locale}
             manifest={manifest}
             handbookRoot={handbookRoot}
             onLink={openGuideLink}
@@ -2161,6 +2279,8 @@ export function App() {
             plainDefault={elderMode || easyMode}
           />
         ) : null}
+
+        {tab === "privacy" ? <PrivacyScreen locale={locale} /> : null}
 
         {tab === "kit" ? (
           <KitChecklist items={kit} onChange={saveKit} reminders={reminders} />
@@ -2232,14 +2352,16 @@ export function App() {
             onExportCounty={exportCountyPack}
             onImport={importShareFile}
             shareStatus={shareStatus}
+            locale={locale}
+            onLocale={saveLocale}
           />
         ) : null}
       </main>
       <nav class="tabs" aria-label="主要功能">
         {TABS.map(([id, label, icon]) => (
-          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready" || tab === "family")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
+          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready" || tab === "family" || tab === "privacy")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
             <Icon name={icon} size={20} />
-            {label}
+            {t(label, uiLocale(locale))}
           </button>
         ))}
       </nav>
@@ -2339,26 +2461,28 @@ function PlaceMeta({ place }) {
   );
 }
 
-function ReadAloud({ text }) {
+function ReadAloud({ text, ui }) {
   const [ready, setReady] = useState(false);
   useEffect(() => { setReady(speechAvailable()); }, []);
   if (!ready) return null;
-  return <button type="button" onClick={() => speakZhTw(text)}>朗讀</button>;
+  return <button type="button" onClick={() => speakZhTw(text)}>{t("plain.read", ui)}</button>;
 }
 
-function CardPlain({ id, lines, sourceText, plainDefault }) {
+function CardPlain({ id, lines, sourceText, plainDefault, locale }) {
+  const ui = uiLocale(locale || "zh-TW");
   const [plain, setPlain] = useState(!!plainDefault);
   useEffect(() => { setPlain(!!plainDefault); }, [plainDefault, id]);
+  if (contentLocale(locale || "zh-TW") !== "zh-TW") return null;
   const shown = plain ? lines : null;
   return (
     <div class="plain-block">
       <div class="row">
-        <button type="button" aria-pressed={plain} onClick={() => setPlain((value) => !value)}>{plain ? "看官方原文" : "簡單版"}</button>
-        <ReadAloud text={plain ? lines.join("") : sourceText} />
+        <button type="button" aria-pressed={plain} onClick={() => setPlain((value) => !value)}>{plain ? t("plain.official", ui) : t("plain.show", ui)}</button>
+        <ReadAloud text={plain ? lines.join("") : sourceText} ui={ui} />
       </div>
       {plain ? (
         <div class="plain-lines">
-          <p class="review-status">簡單版 · 未審閱。短句只拆開下方官方原文，沒有新增事實。</p>
+          <p class="review-status">{t("plain.note", ui)}</p>
           {shown.map((line) => <p key={line}>{line}</p>)}
         </div>
       ) : null}
@@ -2366,7 +2490,8 @@ function CardPlain({ id, lines, sourceText, plainDefault }) {
   );
 }
 
-function AlertsPanel({ county, online }) {
+function AlertsPanel({ locale, county, online }) {
+  const ui = uiLocale(locale || "zh-TW");
   const [cache, setCache] = useState(() => readAlertCache());
   const [status, setStatus] = useState("");
   useEffect(() => {
@@ -2394,25 +2519,25 @@ function AlertsPanel({ county, online }) {
   const when = cache?.fetchedAt ? new Date(cache.fetchedAt).toLocaleString("zh-TW", { hour12: false, timeZone: "Asia/Taipei" }) : "";
   return (
     <article class="card stack" id="live-alerts">
-      <h2>本縣市官方示警</h2>
-      <p class="muted">來源：國家災害防救科技中心民生示警公開資料平台。文字照官方原文，沒有改寫。這不能取代國家級警報。</p>
-      {!online && cache ? <p role="status">現在離線。下面是上次取得的示警，取得時間 {when}。不是即時資料。</p> : null}
-      {online && status === "loading" && !cache ? <p role="status">正在取得官方示警。</p> : null}
-      {status === "failed" || status === "offline-empty" ? <p role="status">現在取不到官方示警。<a href="https://alerts.ncdr.nat.gov.tw/web">打開民生示警公開資料平台</a></p> : null}
-      {online && cache && status !== "live" ? <p class="muted">上次取得時間 {when}。</p> : null}
-      {online && status === "live" ? <p class="muted">取得時間 {when}。平台資料標示為 Public Domain。</p> : null}
-      {cache && rows.length === 0 ? <p>目前沒有點名{county}的生效示警。</p> : null}
+      <h2>{t("alerts.title", ui)}</h2>
+      <p class="muted">{t("alerts.source", ui)}</p>
+      {!online && cache ? <p role="status">{t("alerts.offline", ui)} {when}。{t("alerts.notLive", ui)}</p> : null}
+      {online && status === "loading" && !cache ? <p role="status">{t("alerts.loading", ui)}</p> : null}
+      {status === "failed" || status === "offline-empty" ? <p role="status">{t("alerts.failed", ui)}<a href="https://alerts.ncdr.nat.gov.tw/web">{t("alerts.platform", ui)}</a></p> : null}
+      {online && cache && status !== "live" ? <p class="muted">{t("alerts.fetched", ui)} {when}。</p> : null}
+      {online && status === "live" ? <p class="muted">{t("alerts.fetched", ui)} {when}。{t("alerts.publicDomain", ui)}</p> : null}
+      {cache && rows.length === 0 ? <p>{t("alerts.none", ui)}</p> : null}
       {rows.slice(0, 8).map((alert) => (
         <div class="quote" key={alert.id}>
           <strong>{alert.title}</strong>
           <p>{alert.description}</p>
           <p class="muted">來源：{alert.sender || "民生示警公開資料平台"}。發布時間：{alert.sent}。</p>
           <p class="muted">
-            {alert.web ? <a href={alert.web}>官方頁面</a> : null}
+            {alert.web ? <a href={alert.web}>{t("alerts.page", ui)}</a> : null}
             {alert.web ? " " : ""}
-            <a href={alert.capUrl}>CAP 原文</a>
+            <a href={alert.capUrl}>{t("alerts.cap", ui)}</a>
             {" "}
-            <a href="https://alerts.ncdr.nat.gov.tw/web">示警平台</a>
+            <a href="https://alerts.ncdr.nat.gov.tw/web">{t("alerts.board", ui)}</a>
           </p>
         </div>
       ))}
@@ -2420,28 +2545,37 @@ function AlertsPanel({ county, online }) {
   );
 }
 
-function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus, plainDefault }) {
+function Guides({ locale, manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus, plainDefault }) {
+  const ui = uiLocale(locale);
   return (
     <section>
-      <p class="muted">步驟照官方原文，頁碼寫在各段後面。簡單版只把原文拆成短句，並標示未審閱。</p>
-      <button onClick={() => { location.hash = "#/kit"; }}>打開避難包清單</button>
-      <h2>情境速查卡</h2>
+      <p class="muted">{t("guide.intro", ui)}{contentLocale(locale) === "zh-TW" ? t("guide.plainNote", ui) : ""}</p>
+      <button onClick={() => { location.hash = "#/kit"; }}>{t("guide.openKit", ui)}</button>
+      <h2>{t("guide.quick", ui)}</h2>
       {QUICK_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
-          <h3>{card.title}</h3>
-          <p class="review-status">{reviewLabel(card.id)}</p>
+          <h3>{cardTitle(card.id, card.title, ui)}</h3>
+          <p class="review-status">{reviewText(card.id, ui)}</p>
           <CardPlain
             id={card.id}
+            locale={locale}
             plainDefault={plainDefault}
             sourceText={card.steps.map((step) => step.text).join("")}
             lines={card.steps.flatMap((step) => plainLines(step.text))}
           />
           {card.steps.map((step, index) => (
-            <div class="quote step" key={step.text}>
-              <p><span class="step-num">{index + 1}</span>{step.text} <span class="muted">（{step.page}）</span></p>
-            </div>
+            <CitedPassage
+              key={card.id + index}
+              locale={locale}
+              quoteKey={card.id + "#" + index}
+              text={step.text}
+              source={step.source}
+              page={step.page}
+              url={step.url}
+            />
           ))}
-          <p class="muted">來源：{[...new Set(card.steps.map((step) => step.source))].join("、")}。<a href={card.steps[0].url}>官方頁面</a></p>
+          <CompanionQuotes locale={locale} cardId={card.id} />
+          <p class="muted">{t("guide.source", ui)}{[...new Set(card.steps.map((step) => step.source))].join("、")}。<a href={card.steps[0].url}>{t("quote.sourceLink", ui)}</a></p>
           {card.note ? <p class="muted">{card.note}</p> : null}
           <div class="row">
             {card.links.map((link) => (
@@ -2450,25 +2584,33 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
           </div>
         </article>
       ))}
-      <h2>警報與廣播</h2>
+      <h2>{t("guide.alerts", ui)}</h2>
       {ALERT_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
-          <h3>{card.title}</h3>
-          <p class="review-status">{reviewLabel(card.id)}</p>
+          <h3>{cardTitle(card.id, card.title, ui)}</h3>
+          <p class="review-status">{reviewText(card.id, ui)}</p>
           <CardPlain
             id={card.id}
+            locale={locale}
             plainDefault={plainDefault}
             sourceText={card.sections.map((sec) => sec.quote).join("")}
             lines={card.sections.flatMap((sec) => plainLines(sec.quote))}
           />
           {card.note ? <p class="muted">{card.note}</p> : null}
-          {card.sections.map((sec) => (
+          {card.sections.map((sec, index) => (
             <div class="quote step" key={sec.heading}>
               <strong>{sec.heading}</strong>
-              <p>{sec.quote} <span class="muted">（{sec.page}）</span></p>
+              <CitedPassage
+                locale={locale}
+                quoteKey={card.id + "#" + index}
+                text={sec.quote}
+                source={sec.source}
+                page={sec.page}
+                url={sec.url}
+              />
             </div>
           ))}
-          <p class="muted">來源：{[...new Set(card.sections.map((sec) => sec.source))].join("、")}。{[...new Set(card.sections.map((sec) => sec.url).filter(Boolean))].map((url, index) => <span key={url}>{index ? " " : ""}<a href={url}>官方頁面</a></span>)}</p>
+          <p class="muted">{t("guide.source", ui)}{[...new Set(card.sections.map((sec) => sec.source))].join("、")}。{[...new Set(card.sections.map((sec) => sec.url).filter(Boolean))].map((url, index) => <span key={url}>{index ? " " : ""}<a href={url}>{t("quote.sourceLink", ui)}</a></span>)}</p>
           {card.audio?.length ? (
             <div class="stack">
               <button onClick={onDownloadAudio}>下載官方警報示範音</button>
@@ -2487,26 +2629,34 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
           ) : null}
         </article>
       ))}
-      <h2>官方指引摘錄</h2>
-      <p class="muted">以下為官方手冊逐字摘錄。請以原 PDF 為準。</p>
+      <h2>{t("guide.excerpts", ui)}</h2>
+      <p class="muted">{t("guide.excerptsNote", ui)}</p>
       {GUIDES.map((guide) => (
         <article class="card" key={guide.id} id={guide.id}>
-          <h3>{guide.title}</h3>
-          <p class="review-status">{reviewLabel(guide.id)}</p>
+          <h3>{cardTitle(guide.id, guide.title, ui)}</h3>
+          <p class="review-status">{reviewText(guide.id, ui)}</p>
           <CardPlain
             id={guide.id}
+            locale={locale}
             plainDefault={plainDefault}
             sourceText={guide.sections.map((sec) => sec.quote).join("")}
             lines={guide.sections.flatMap((sec) => plainLines(sec.quote))}
           />
-          {guide.sections.map((sec) => (
+          {guide.sections.map((sec, index) => (
             <div class="quote" key={sec.heading}>
               <strong>{sec.heading}</strong>
-              <p>{sec.quote} <span class="muted">（頁 {sec.page}）</span></p>
+              <CitedPassage
+                locale={locale}
+                quoteKey={guide.id + "#" + index}
+                text={sec.quote}
+                source={sec.source}
+                page={sec.page}
+                url={sec.url}
+              />
               {sec.note ? <p class="muted">{sec.note}</p> : null}
             </div>
           ))}
-          <p class="muted">來源：{[...new Set(guide.sections.map((sec) => sec.source))].join("、")}。{[...new Set(guide.sections.map((sec) => sec.url).filter(Boolean))].map((url, index) => <span key={url}>{index ? " " : ""}<a href={url}>官方頁面</a></span>)}</p>
+          <p class="muted">{t("guide.source", ui)}{[...new Set(guide.sections.map((sec) => sec.source))].join("、")}。{[...new Set(guide.sections.map((sec) => sec.url).filter(Boolean))].map((url, index) => <span key={url}>{index ? " " : ""}<a href={url}>{t("quote.sourceLink", ui)}</a></span>)}</p>
         </article>
       ))}
       {manifest?.handbooks?.length ? (
@@ -2674,54 +2824,57 @@ function StoragePanel({ evicted, refreshDue, persistNote, persistState, packDate
   );
 }
 
-function HomeScreen({ here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
+function HomeScreen({ locale, here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
+  const ui = uiLocale(locale);
   const progress = kitProgress(kit);
   const left = Math.max(0, progress.total - progress.done);
+  const scenarioTitle = (item) => (ui === "en" ? t("scenario." + item.id, ui) : item.title);
   if (easyMode) {
     return (
       <section class="easy-home">
-        <h2 class="ask">發生什麼事？</h2>
-        <button class="primary" onClick={onNear}><Icon name="pin" size={22} />附近可以去哪</button>
+        <h2 class="ask">{t("home.ask", ui)}</h2>
+        <button class="primary" onClick={onNear}><Icon name="pin" size={22} />{t("home.where", ui)}</button>
         {SCENARIOS.map((item) => (
           <button class="primary" key={item.id} onClick={() => { location.hash = "#/go/" + item.id; }}>
             <Icon name={item.icon} size={22} />
-            {item.title}
+            {scenarioTitle(item)}
           </button>
         ))}
-        <button class="primary" onClick={onKit}><Icon name="kit" size={22} />避難包</button>
-        <button class="primary" onClick={onGuide}><Icon name="guide" size={22} />完整指引</button>
+        <button class="primary" onClick={onKit}><Icon name="kit" size={22} />{t("tab.kit", ui)}</button>
+        <button class="primary" onClick={onGuide}><Icon name="guide" size={22} />{t("home.guide", ui)}</button>
       </section>
     );
   }
   return (
     <section>
-      {here ? <p class="muted">{here.label}</p> : <p class="muted">定位後，附近清單會列出走路時間。</p>}
-      <h2 class="ask">發生什麼事？</h2>
+      {here ? <p class="muted">{here.label}</p> : <p class="muted">{t("home.locateHint", ui)}</p>}
+      <h2 class="ask">{t("home.ask", ui)}</h2>
       <button class="primary" onClick={onNear}>
         <Icon name="pin" size={22} />
-        附近可以去哪
+        {t("home.where", ui)}
       </button>
       <div class="scenario-list">
         {SCENARIOS.map((item) => (
           <button class="scenario" key={item.id} onClick={() => { location.hash = "#/go/" + item.id; }}>
             <Icon name={item.icon} size={24} />
             <span class="scenario-text">
-              <strong>{item.title}</strong>
-              <small>{item.hint}</small>
+              <strong>{scenarioTitle(item)}</strong>
+              {ui === "en" ? null : <small>{item.hint}</small>}
             </span>
           </button>
         ))}
       </div>
       <div class="home-tools">
-        <button onClick={onKit}><Icon name="kit" size={20} />避難包還有 {left} 項沒準備</button>
-        <button onClick={onSearch}><Icon name="search" size={20} />搜尋地點</button>
-        <button onClick={onGuide}><Icon name="guide" size={20} />看完整指引</button>
+        <button onClick={onKit}><Icon name="kit" size={20} />{ui === "en" ? `${t("home.kitLeft", ui)}: ${left}` : `避難包還有 ${left} 項沒準備`}</button>
+        <button onClick={onSearch}><Icon name="search" size={20} />{t("home.search", ui)}</button>
+        <button onClick={onGuide}><Icon name="guide" size={20} />{t("home.guide", ui)}</button>
       </div>
     </section>
   );
 }
 
-function ScenarioScreen({ id, ready, online, here, county, data, onLocate, onNeed, onOpenPlace, plainDefault }) {
+function ScenarioScreen({ locale, id, ready, online, here, county, data, onLocate, onNeed, onOpenPlace, plainDefault }) {
+  const ui = uiLocale(locale);
   const scenario = scenarioById(id);
   const card = scenarioCard(id);
   const steps = scenarioSteps(id, 5);
@@ -2748,30 +2901,36 @@ function ScenarioScreen({ id, ready, online, here, county, data, onLocate, onNee
     <section class="stack">
       <button class="back-link" onClick={() => { location.hash = "#/home"; }}>
         <Icon name="home" size={18} />
-        回首頁
+        {t("home.back", ui)}
       </button>
-      <h2>{scenario.title}</h2>
-      <p class="review-status">{reviewLabel(scenario.cardId)}</p>
-      <p>{scenario.hint}。步驟照官方原文，頁碼寫在各段後面。</p>
+      <h2>{ui === "en" ? t("scenario." + scenario.id, ui) : scenario.title}</h2>
+      <p class="review-status">{reviewText(scenario.cardId, ui)}</p>
+      <p>{ui === "en" ? t("guide.intro", ui) : `${scenario.hint}。${t("guide.intro", ui)}`}</p>
       <CardPlain
         id={scenario.cardId}
+        locale={locale}
         plainDefault={plainDefault}
         sourceText={steps.map((step) => step.text).join("")}
         lines={steps.flatMap((step) => plainLines(step.text))}
       />
-      <h3>照這幾步做</h3>
+      <h3>{t("scenario.steps", ui)}</h3>
       <ol class="steps">
         {steps.map((step, index) => (
           <li key={step.text}>
             <span class="step-num">{index + 1}</span>
-            <div>
-              <p>{step.text}</p>
-              <p class="muted">{step.source} · {/^\d+$/.test(String(step.page)) ? `第 ${step.page} 頁` : step.page}</p>
-            </div>
+            <CitedPassage
+              locale={locale}
+              quoteKey={card.id + "#" + index}
+              text={step.text}
+              source={step.source}
+              page={step.page}
+              url={step.url}
+            />
           </li>
         ))}
       </ol>
-      <p class="muted">來源：{[...new Set(steps.map((step) => step.source))].join("、")}。<a href={steps[0].url}>官方頁面</a></p>
+      <CompanionQuotes locale={locale} cardId={card.id} />
+      <p class="muted">{t("guide.source", ui)}{[...new Set(steps.map((step) => step.source))].join("、")}。<a href={steps[0].url}>{t("quote.sourceLink", ui)}</a></p>
       {card.note ? <p class="muted">{card.note}</p> : null}
       {scenario.id === "typhoon" ? (
         <article class="card stack" id="flood-answer">
@@ -2803,11 +2962,11 @@ function ScenarioScreen({ id, ready, online, here, county, data, onLocate, onNee
       ) : null}
       {scenario.layers.length ? (
         <>
-          <h3>最近能去哪</h3>
+          <h3>{t("scenario.nearby", ui)}</h3>
           {beyondWalking(places) ? <p class="muted">最近的官方點超過步行距離時，仍列在這裡。較近的點附腳踏車與開車估算；很遠的點只列直線距離。</p> : null}
-          {!ready ? <p class="card">{online ? "正在取得附近地點。步驟現在就能看。" : "現在沒有網路，也還沒有離線包。步驟現在就能看。"}</p> : null}
+          {!ready ? <p class="card">{online ? t("scenario.placesLoading", ui) : t("scenario.placesOffline", ui)}</p> : null}
           {ready && !here ? (
-            <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />定位找附近</button>
+            <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />{t("scenario.locate", ui)}</button>
           ) : null}
           {places.map((item, index) => (
             <button class="near-item" key={item.id} onClick={() => onOpenPlace(item)}>
@@ -2820,7 +2979,7 @@ function ScenarioScreen({ id, ready, online, here, county, data, onLocate, onNee
           {ready && here && !places.length ? <p class="muted">這份官方清冊目前沒有可標示的點。請看現場標示，並聽現場人員指示。</p> : null}
           <button onClick={() => { onNeed(scenario.need); location.hash = "#/map"; }}>
             <Icon name="map" size={20} />
-            打開附近地圖
+            {t("scenario.openMap", ui)}
           </button>
         </>
       ) : null}
@@ -2960,7 +3119,7 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, elderMode, setElderMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, elderMode, setElderMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus, locale, onLocale }) {
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
@@ -3087,7 +3246,9 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <label class="row"><input type="checkbox" checked={easyMode} onChange={(e) => { setEasyMode(e.target.checked); if (e.target.checked) location.hash = "#/home"; }} /> 簡易首頁</label>
         <label class="row"><input type="checkbox" checked={!!elderMode} onChange={(e) => setElderMode(e.target.checked)} /> 長輩模式</label>
         <p class="muted">長輩模式會把字放大，指引卡預設改成簡單版。簡單版只把官方原文拆成短句，未審閱。</p>
-        <p class="muted">語言：目前畫面是繁體中文。其他語言會在審閱完成後才放上。</p>
+        <LanguagePicker locale={locale || "zh-TW"} onChange={onLocale} />
+        <button onClick={() => { location.hash = "#/privacy"; }}>{t("privacy.link", uiLocale(locale || "zh-TW"))}</button>
+        <CoverageTable locale={locale || "zh-TW"} />
       </article>
 
       <article class="card stack no-print" id="remove-offline">

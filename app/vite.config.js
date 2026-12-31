@@ -4,6 +4,7 @@ import preact from "@preact/preset-vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { APP_VERSION } from "./src/version.js";
 import { alertsMiddleware } from "./server/alerts-proxy.mjs";
+import { securityHeadersMiddleware } from "./server/security-headers.mjs";
 
 function reloadClientsOnActivate() {
   return {
@@ -30,9 +31,11 @@ function alertsProxy() {
   return {
     name: "alerts-proxy",
     configureServer(server) {
+      server.middlewares.use(securityHeadersMiddleware());
       server.middlewares.use(alertsMiddleware());
     },
     configurePreviewServer(server) {
+      server.middlewares.use(securityHeadersMiddleware());
       server.middlewares.use(alertsMiddleware());
     },
   };
