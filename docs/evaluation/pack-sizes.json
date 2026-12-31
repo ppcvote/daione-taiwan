@@ -5,7 +5,7 @@
     "max": 575102,
     "fallback": 1774812
   },
-  "coreBytes": 4748003,
+  "coreBytes": 4762333,
   "optionalBytes": 2200714,
   "countyPacks": {
     "臺北市": 575102,
@@ -31,5 +31,5 @@
     "金門縣": 110147,
     "連江縣": 111096
   },
-  "sourceCoreBytes": 31731616
+  "sourceCoreBytes": 31917026
 }

@@ -35,6 +35,17 @@ export function countyAlerts(alerts, county, now = Date.now()) {
   return (alerts || []).filter((alert) => isCurrentAlert(alert, now) && alertMentionsCounty(alert, county));
 }
 
+const FLOOD_ALERT = /淹水|水災|豪雨|大雨|道路封閉|水庫放流|土石流|颱風|洪水/;
+
+export function floodAlerts(alerts, county, now = Date.now()) {
+  return countyAlerts(alerts, county, now).filter((alert) => FLOOD_ALERT.test([
+    alert.title || "",
+    alert.headline || "",
+    alert.summary || "",
+    alert.description || "",
+  ].join("\n")));
+}
+
 export function readAlertCache(storage = globalThis.localStorage) {
   try {
     const raw = storage?.getItem(ALERT_CACHE_KEY);

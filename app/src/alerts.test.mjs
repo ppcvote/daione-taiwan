@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { alertMentionsCounty, countyAlerts, isCurrentAlert } from "./alerts.js";
+import { alertMentionsCounty, countyAlerts, floodAlerts, isCurrentAlert } from "./alerts.js";
 
 const cold = {
   id: "cold",
@@ -21,4 +21,16 @@ test("cancelled or expired alerts are not current", () => {
   assert.equal(isCurrentAlert({ ...cold, msgType: "Cancel" }), false);
   assert.equal(isCurrentAlert({ ...cold, expires: "2020-01-01T00:00:00+08:00" }), false);
   assert.equal(countyAlerts([cold, { ...cold, id: "old", msgType: "Cancel" }], "臺北市").length, 1);
+});
+
+test("flood alerts keep official text and only the flood-related county notices", () => {
+  const flood = {
+    ...cold,
+    id: "flood",
+    title: "淹水示警",
+    description: "臺北市士林區可能淹水",
+  };
+  const rows = floodAlerts([cold, flood], "臺北市");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].description, "臺北市士林區可能淹水");
 });

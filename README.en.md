@@ -1,8 +1,8 @@
 # DaiOne 厝邊平安
 
-DaiOne is an offline-first disaster-preparedness and civil-defense reference for Taiwan. The tagline is 「厝邊平安」. This is not an official government app, and it does not replace official alerts or instructions.
+DaiOne is an online-first disaster-preparedness and civil-defense reference for Taiwan. The tagline is 「厝邊平安」. This is not an official government app, and it does not replace official alerts or instructions.
 
-After the first download, a phone can look up nearby shelters, search places, read cited official excerpts, and keep a household checklist without a network.
+Guides and scenario steps are readable as soon as the app opens. Nearby places, the official flood-potential layer, and county alerts can be fetched while online. A county pack can be downloaded when the phone may lose the network.
 
 Traditional Chinese documentation is in [README.md](README.md).
 
@@ -20,7 +20,7 @@ A hosted demo exists, but it is not a public service. This repository does not p
 
 Guides, alert meanings, and the kit checklist ship in the app shell, so they are readable before any data pack arrives.
 
-On a first visit the app asks the browser to persist storage, shows a short notice, and starts a small first pack:
+The first visit does not download a pack by itself. After a pack download, or after the household plan or kit is filled in, the app explains storage and asks the browser to persist it. A first pack then contains:
 
 - county boundary
 - air-raid shelters, evacuation shelters, and AEDs for one county
@@ -72,4 +72,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for translation, content review, field ve
 - No military deployments or sensitive facility details
 - Yunlin County and Chiayi County air-raid lists were not available in the current build
 - Walking times in the evaluation are straight-line estimates, not routes
+- Bike and car times in the app are the same straight-line estimate, not road-network times. Beyond 50 km the app shows straight-line distance only.
+- If a county air-raid list has no points, the online app uses the nationwide official list and still shows the nearest point.
+- The flood-potential layer is an area class, not a forecast for one house
 - The evaluation numbers come from a seeded simulation, not a survey
+- Screenshots of the current screens are in [docs/screenshots/](docs/screenshots/)

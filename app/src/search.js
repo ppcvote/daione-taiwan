@@ -28,7 +28,7 @@ const LAYER_SEARCH_TEXT = {
   stations: "車站 臺鐵 高鐵",
   landmarks: "地標",
   supply: "配售站 民生必需品 物資",
-  water: "供水站 緊急供水 取水 臨時供水",
+  water: "供水站 緊急供水 取水 臨時供水 備用水井 取水點",
   gas: "加油站 中油",
 };
 
@@ -162,7 +162,7 @@ function typeIntent(qn) {
   if (/消防/.test(qn)) return "fire";
   if (/車站|火車站/.test(qn)) return "stations";
   if (/配售/.test(qn)) return "supply";
-  if (/供水站|取水站|緊急供水/.test(qn)) return "water";
+  if (/供水站|取水站|緊急供水|備用水井|取水點/.test(qn)) return "water";
   if (/加油站/.test(qn)) return "gas";
   return "";
 }

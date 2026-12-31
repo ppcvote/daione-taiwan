@@ -108,6 +108,24 @@ WATER_KML = [
     ("water-taipei-eng", "臺北地區災時緊急供水站狀態資訊", "138524", "https://tpwater.blob.core.windows.net/blobfs/EngSupply.kml", "eng.kml", "緊急取水站"),
     ("water-taipei-temp", "臺北地區災時臨時供水站狀態資訊", "138525", "https://tpwater.blob.core.windows.net/blobfs/TempSupply.kml", "temp.kml", "臨時供水站"),
     ("water-taipei-school", "臺北地區災時學校供水站狀態資訊", "128638", "https://tpwater.blob.core.windows.net/blobfs/SchoolSupply.kml", "school.kml", "學校供水站"),
+    ("water-taipei-well", "臺北地區災時防災地下水井狀態資訊", "138523", "https://tpwater.blob.core.windows.net/blobfs/Well.kml", "well.kml", "防災水井"),
+    ("water-taipei-trading", "臺北地區災時旱災買水站狀態資訊", "138579", "https://tpwater.blob.core.windows.net/blobfs/Trading.kml", "trading.kml", "旱災買水站"),
+]
+
+NEW_TAIPEI_DISTRICTS = {
+    "板橋區", "三重區", "中和區", "永和區", "新莊區", "新店區", "樹林區", "鶯歌區", "三峽區",
+    "淡水區", "汐止區", "瑞芳區", "土城區", "蘆洲區", "五股區", "泰山區", "林口區", "深坑區",
+    "石碇區", "坪林區", "三芝區", "石門區", "八里區", "平溪區", "雙溪區", "貢寮區", "金山區",
+    "萬里區", "烏來區",
+}
+
+TAICHUNG_WATER_URLS = [
+    "https://newdatacenter.taichung.gov.tw/api/v1/no-auth/resource.download?rid=88c65cc4-c2e5-45bb-bb30-4b4cd717c70b",
+    "https://quality.data.gov.tw/dq_download_csv.php?nid=171196&md5_url=8721105f52c24bea907fb2de87caed1d",
+]
+TAOYUAN_WELL_URLS = [
+    "https://opendata.tycg.gov.tw/api/dataset/6aa1dd87-45a1-4e55-9948-a4b94aa48eee/resource/729db883-02bd-4bd6-8017-49790fb76d47/download",
+    "https://quality.data.gov.tw/dq_download_csv.php?nid=25939&md5_url=d13b81dff1b1d2842773f03ca0903eac",
 ]
 
 GAPS = [
@@ -127,8 +145,8 @@ GAPS = [
     {"county": "連江縣", "topic": "配售站", "reason": "本次未找到可下載的官方配售站清冊。"},
     {"county": "全國", "topic": "加油站", "reason": "經濟部能源署加油站位置頁本次回 HTTP 500，沒有可下載清冊。已收錄台灣中油官方開放資料，僅含中油體系，不是全部品牌。"},
     {"county": "全國", "topic": "加氣站", "reason": "資料集 6440 是已開業加氣站，不是加油站，未納入加油站圖層。"},
-    {"county": "臺中市", "topic": "臨時供水站", "reason": "資料集 171196 臺中地區災時臨時供水站狀態資訊本次下載連線失敗，未收錄。"},
-    {"county": "全國其餘縣市", "topic": "緊急供水站", "reason": "除臺北自來水事業處座標清冊，以及臺南公開的第六區管理處地址清冊外，本次未找到其他可下載的官方供水站座標檔。水利署手冊寫明供水站位置與時間以當地自來水事業單位公告為準。"},
+    {"county": "全國其餘縣市", "topic": "緊急供水站", "reason": "除臺北自來水事業處座標清冊、臺南第六區管理處地址清冊、臺中 110 年度臨時供水站地址清冊，以及桃園備用水井取水點地址清冊外，本次未找到其他可下載的官方供水站座標檔。台灣自來水公司開放資料清單沒有緊急供水站點位檔。水利署公有單位抗旱井資料集 129449 只連到圖資下載，這次官方圖資主機沒有回應，未收錄。高雄加水站是日常加水站，不是災時緊急供水站，未收錄。水利署手冊寫明供水站位置與時間以當地自來水事業單位公告為準。"},
+    {"county": "桃園市", "topic": "備用水井", "reason": "資料集 25939 有一筆站名為國軍設施。依紅線未收錄該筆，其餘官方取水點只保留站名、行政區與地籍地址，清冊沒有座標。"},
 ]
 
 
@@ -143,6 +161,18 @@ def fetch(url: str, dest: Path, timeout: int = 60) -> bytes:
         raise RuntimeError("官方下載被阻擋或內容過短：" + url)
     dest.write_bytes(data)
     return data
+
+
+def fetch_first(urls: list[str], dest: Path, timeout: int = 25) -> tuple[bytes, str]:
+    errors = []
+    for url in urls:
+        try:
+            return fetch(url, dest, timeout=timeout), url
+        except Exception as err:
+            errors.append(f"{url}: {err}")
+            if dest.exists() and (dest.stat().st_size < 200 or looks_blocked(dest.read_bytes())):
+                dest.unlink()
+    raise RuntimeError("；".join(errors))
 
 
 def looks_blocked(data: bytes) -> bool:
@@ -558,10 +588,20 @@ def kml_records(path: Path, source_id: str, kind: str) -> list[dict]:
             parts = coord.text.strip().split(",")
             if len(parts) >= 2:
                 lon, lat = float(parts[0]), float(parts[1])
-        name = fields.get("名稱") or fields.get("學校名稱") or fields.get("臨時供水站地點") or kind
-        address = fields.get("地點") or fields.get("地址") or fields.get("臨時供水站地點") or ""
+        site = fields.get("設置地點") or ""
+        site_is_coord = bool(re.fullmatch(r"\(?\s*\d+\.\d+\s*,\s*\d+\.\d+\s*\)?", site))
+        name = (
+            fields.get("名稱")
+            or fields.get("學校名稱")
+            or fields.get("臨時供水站地點")
+            or fields.get("取水地址")
+            or ("" if site_is_coord else site)
+            or kind
+        )
+        address = fields.get("地點") or fields.get("地址") or fields.get("臨時供水站地點") or ("" if site_is_coord else site) or fields.get("取水地址") or ""
         district = fields.get("行政區") or ""
-        county = "新北市" if "新北" in (district + address) else "臺北市"
+        district_name = district.replace("新北市", "").replace("臺北市", "").replace("台北市", "")
+        county = "新北市" if "新北" in (district + address) or district_name in NEW_TAIPEI_DISTRICTS else "臺北市"
         status = fields.get("狀態") or ""
         seq = fields.get("項次編號") or str(len(records) + 1)
         records.append({
@@ -646,6 +686,103 @@ def build_water(retrieved: str, counties: dict) -> tuple[list[dict], list[dict],
         }
     except Exception as err:
         gaps.append({"county": "臺南市", "topic": "臨時供水站", "reason": f"官方清冊本次未能收錄：{err}"})
+    try:
+        raw, used = fetch_first(TAICHUNG_WATER_URLS, RAW / "taichung-water.csv")
+        rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+        kept_rows = 0
+        for index, row in enumerate(rows, start=1):
+            name = (row.get("設置地點") or "").strip()
+            street = (row.get("地址") or "").strip()
+            if not name or not street:
+                continue
+            address = street if street.startswith(("臺中", "台中")) else "臺中市" + street
+            seq = (row.get("編號") or str(index)).strip() or str(index)
+            area = (row.get("輪供區域") or "").strip()
+            records.append({
+                "id": f"water-tc-{seq}",
+                "name": name,
+                "address": address,
+                "county": "臺中市",
+                "town": town_of(address, "臺中市"),
+                "lon": None,
+                "lat": None,
+                "coordQuality": "missing",
+                "phone": (row.get("連絡電話") or "").strip(),
+                "grade": "110年度臨時供水站。官方清冊未列座標，也未列開設狀態。開設與否以現場與官方公告為準。" + (f"輪供區域 {area}。" if area else ""),
+                "sourceId": "water-taichung-171196",
+                "alias": "供水站 臨時供水 取水",
+            })
+            kept_rows += 1
+        if kept_rows < 10:
+            raise RuntimeError(f"可用地址過少：{kept_rows}")
+        sources["water-taichung-171196"] = {
+            "agency": "臺中市政府經濟發展局；資料為台灣自來水公司第四區管理處臨時供水站",
+            "datasetId": "171196",
+            "title": "臺中地區災時臨時供水站狀態資訊",
+            "url": "https://data.gov.tw/dataset/171196",
+            "download": used,
+            "retrievedAt": retrieved,
+            "license": LICENSE,
+            "note": "110年度清冊。只有地址，沒有座標，本庫不補點。聯絡人姓名不收錄。",
+            "count": kept_rows,
+        }
+    except Exception as err:
+        gaps.append({"county": "臺中市", "topic": "臨時供水站", "reason": f"官方清冊本次未能收錄：{err}"})
+    try:
+        raw, used = fetch_first(TAOYUAN_WELL_URLS, RAW / "taoyuan-wells.csv")
+        rows = None
+        for encoding in ("utf-8-sig", "big5"):
+            try:
+                parsed = list(csv.DictReader(io.StringIO(raw.decode(encoding))))
+            except UnicodeDecodeError:
+                continue
+            if parsed and "站名" in parsed[0]:
+                rows = parsed
+                break
+        if not rows:
+            raise RuntimeError("桃園備用水井清冊無法讀取站名欄")
+        kept_rows = 0
+        skipped_military = 0
+        for row in rows:
+            name = (row.get("站名") or "").strip()
+            district = (row.get("行政區") or "").strip()
+            parcel = (row.get("地籍") or "").strip()
+            note = (row.get("備註") or "").strip()
+            if not name or not parcel:
+                continue
+            if "國軍" in name:
+                skipped_military += 1
+                continue
+            address = parcel if parcel.startswith("桃園") else "桃園市" + district + parcel
+            records.append({
+                "id": "water-ty-well-" + str(row.get("編號") or kept_rows + 1),
+                "name": name,
+                "address": address,
+                "county": "桃園市",
+                "town": district,
+                "lon": None,
+                "lat": None,
+                "coordQuality": "missing",
+                "grade": "備用水井取水點。官方註記：" + (note or "未載明") + "。平時未開設，不能當成現在可以取水。官方清冊未列座標。",
+                "sourceId": "water-taoyuan-25939",
+                "alias": "供水站 備用水井 取水點",
+            })
+            kept_rows += 1
+        if kept_rows < 10:
+            raise RuntimeError(f"可用取水點過少：{kept_rows}")
+        sources["water-taoyuan-25939"] = {
+            "agency": "桃園市政府水務局",
+            "datasetId": "25939",
+            "title": "桃園市備用水井取水點資料",
+            "url": "https://data.gov.tw/dataset/25939",
+            "download": used,
+            "retrievedAt": retrieved,
+            "license": LICENSE,
+            "note": "官方註記為視災變中心發布訊息後啟動。清冊只有地籍地址，沒有座標，本庫不補點。" + (f"另有 {skipped_military} 筆站名指向軍事設施，未收錄。" if skipped_military else ""),
+            "count": kept_rows,
+        }
+    except Exception as err:
+        gaps.append({"county": "桃園市", "topic": "備用水井取水點", "reason": f"官方清冊本次未能收錄：{err}"})
     kept, quarantined = apply_quality(records, counties)
     return kept, quarantined, sources, gaps
 
@@ -720,7 +857,7 @@ def refresh_manifest(retrieved: str, supply: list, water: list, gas: list, sourc
             "quarantined": 0,
         }
     manifest["layerSources"]["supply"] = {"agency": "各地方政府公開配售站清冊", "retrievedAt": retrieved, "license": HANDBOOK_LICENSE}
-    manifest["layerSources"]["water"] = {"agency": "臺北自來水事業處；臺南市政府經濟發展局", "retrievedAt": retrieved, "license": LICENSE}
+    manifest["layerSources"]["water"] = {"agency": "臺北自來水事業處；臺南市政府經濟發展局；臺中市政府經濟發展局；桃園市政府水務局", "retrievedAt": retrieved, "license": LICENSE}
     manifest["layerSources"]["gas"] = {"agency": "台灣中油股份有限公司", "datasetId": "6065", "retrievedAt": retrieved, "license": LICENSE}
     manifest["supplyGaps"] = gaps
     optional = set(manifest.get("optionalFiles") or [])
@@ -730,6 +867,7 @@ def refresh_manifest(retrieved: str, supply: list, water: list, gas: list, sourc
     for note in (
         "配售站只收本次能下載的官方縣市清冊。沒有座標的站點只供搜尋。官方座標落在縣市界外，或同一座標被三個以上不同地址共用時，保留原文供搜尋，不上地圖。",
         "臺北供水站座標取自臺北自來水事業處 KML。下載當下狀態多為未開設，開設與否以現場與官方公告為準。",
+        "臺中臨時供水站與桃園備用水井取水點只有官方地址，沒有座標，只供搜尋。桃園清冊註記視災變中心發布訊息後啟動。",
         "中油加油站是選用下載，只含中油自營站與加盟站。",
     ):
         if note not in notes:

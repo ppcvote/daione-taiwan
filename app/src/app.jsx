@@ -6,7 +6,7 @@ import { ALERT_CARDS, QUICK_CARDS } from "./cards.js";
 import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
 import { TYPE_FILTERS, buildIndex, makeDocs, prefixHits, searchIndex, searchNote } from "./search.js";
 import prefixMap from "./prefix-map.json";
-import { countyAlerts, readAlertCache, writeAlertCache } from "./alerts.js";
+import { countyAlerts, floodAlerts, readAlertCache, writeAlertCache } from "./alerts.js";
 import { plainLines, speakZhTw, speechAvailable } from "./plain.js";
 import { buildCountyPayload, packToBundle, shareJson, verifyPack, wrapPack } from "./share.js";
 import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
@@ -20,7 +20,10 @@ import { basemapSource, loadPmtiles } from "./basemap.js";
 import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
 import { EmptyArt, Icon, Wordmark } from "./icons.jsx";
 import { clusterImage, ensureMarkerImages } from "./markers.js";
-import { walkLine } from "./walk.js";
+import { travelLine } from "./walk.js";
+import { floodAt, floodSummary } from "./flood.js";
+import { beyondWalking, scenarioPlaces } from "./places.js";
+import { OPEN_KEY, isIos, packWasEvicted, persistExplanation, refreshReminderDue } from "./storage.js";
 import { NEED_GROUPS, SCENARIOS, SECONDARY_PLACES, scenarioById, scenarioCard, scenarioSteps } from "./scenarios.js";
 import { reviewLabel } from "./review.js";
 import { APP_VERSION } from "./version.js";
@@ -284,6 +287,10 @@ export function App() {
   const [mapBooting, setMapBooting] = useState(false);
   const [installEvent, setInstallEvent] = useState(null);
   const [persistState, setPersistState] = useState("尚未請求");
+  const [persistNote, setPersistNote] = useState(false);
+  const [evicted, setEvicted] = useState(false);
+  const [refreshDue, setRefreshDue] = useState(false);
+  const persistAsked = useRef(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
@@ -321,6 +328,7 @@ export function App() {
   const queryRef = useRef("");
   const filterRef = useRef("");
   const dataRef = useRef(null);
+  const nationwideRef = useRef(new Set());
   const geoCache = useRef(new Map());
   const [indexReady, setIndexReady] = useState(false);
   const mapNode = useRef(null);
@@ -478,6 +486,7 @@ export function App() {
 
   useEffect(() => {
     (async () => {
+      const hadData = localStorage.getItem("offline-prep-has-data");
       const mapPromise = idbGet("bundle-map");
       const restPromise = idbGet("bundle-rest");
       const legacyPromise = idbGet("bundle");
@@ -492,7 +501,9 @@ export function App() {
           saveSplitBundle(legacy).catch(() => {});
         }
       }
+      if (packWasEvicted(hadData, mapBundle)) setEvicted(true);
       if (mapBundle?.manifest) {
+        setEvicted(false);
         dataRef.current = mapBundle;
         setManifest(mapBundle.manifest);
         setData(mapBundle);
@@ -529,14 +540,15 @@ export function App() {
         if (await sha256Hex(buf) === clip.sha256) restored[clip.id] = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" }));
       }
       if (Object.keys(restored).length) setAlertAudio(restored);
-      if (navigator.storage?.persist) {
-        const already = await navigator.storage.persisted?.();
-        if (already) setPersistState("已持久保存");
-        else {
-          const ok = await navigator.storage.persist();
-          setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
-        }
+      if (navigator.storage?.persisted) {
+        const already = await navigator.storage.persisted();
+        setPersistState(already ? "已持久保存" : "尚未請求持久保存");
+      } else if (!navigator.storage?.persist) {
+        setPersistState("這個瀏覽器不提供持久保存");
       }
+      const lastOpen = localStorage.getItem(OPEN_KEY);
+      if (refreshReminderDue(lastOpen)) setRefreshDue(true);
+      localStorage.setItem(OPEN_KEY, new Date().toISOString());
       // Data and handbook roots are resolved only when a screen needs those files.
       refreshEstimate();
       const savedTier = await idbGet("download-state");
@@ -568,7 +580,10 @@ export function App() {
     if (tab === "home" && !county) setNeedCounty(true);
     if (!["map", "near", "search", "go", "place"].includes(tab)) return;
     ensurePlaceData().catch((err) => setError(err.message || String(err)));
-  }, [bootChecked, tab, online, packCounty, manualCounty]);
+    if (tab === "go" && pageId === "typhoon") {
+      ensureLogical("flood-24h350.geojson").catch((err) => setError(err.message || String(err)));
+    }
+  }, [bootChecked, tab, pageId, online, packCounty, manualCounty]);
 
   useEffect(() => {
     if (tab !== "mesh" || MeshScreen) return;
@@ -603,12 +618,19 @@ export function App() {
   }
 
   async function requestPersist() {
+    setPersistNote(true);
     if (!navigator.storage?.persist) {
       setPersistState("這個瀏覽器不提供持久保存");
       return;
     }
     const ok = await navigator.storage.persist();
     setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
+  }
+
+  function askPersistAfterSave() {
+    if (persistAsked.current) return;
+    persistAsked.current = true;
+    requestPersist().catch(() => {});
   }
 
   async function downloadAll(choice = {}) {
@@ -620,7 +642,6 @@ export function App() {
     const started = performance.now();
     setProgress({ done: 0, total: 1, label: "讀取清單", tier: choice.resumeCore ? "core" : "first" });
     try {
-      await requestPersist();
       const cache = await caches.open("offline-prep-data");
       const dataRoot = await detectDataRoot();
       const handbookRoot = await detectHandbookRoot();
@@ -683,6 +704,8 @@ export function App() {
         await saveSplitBundle(loaded);
         await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
         localStorage.setItem("offline-prep-has-data", "1");
+        setEvicted(false);
+        askPersistAfterSave();
         localStorage.setItem("offline-prep-first-ms", String(Math.round(performance.now() - started)));
         await idbSet("download-state", { county, fallback, firstDone: true, coreDone: false });
         setNeedCounty(false);
@@ -732,6 +755,8 @@ export function App() {
       await saveSplitBundle(loaded);
       await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
       localStorage.setItem("offline-prep-has-data", "1");
+      setEvicted(false);
+      askPersistAfterSave();
       await idbSet("download-state", { county, fallback, firstDone: true, coreDone: true });
       setTierState({ first: true, core: true });
       await refreshEstimate();
@@ -784,16 +809,40 @@ export function App() {
     await mergeLoaded({ manifest: man, [logical]: value });
   }
 
+  async function ensureNationwide(logical) {
+    if (!navigator.onLine) return;
+    if (nationwideRef.current.has(logical)) return;
+    const man = dataRef.current?.manifest || await loadManifestOnly();
+    const path = corePathForLogical(man, logical);
+    if (!path) return;
+    const cache = await caches.open("offline-prep-data");
+    const value = await loadLogical(dataRootRef.current || await detectDataRoot(), path, man, cache);
+    nationwideRef.current.add(logical);
+    const current = dataRef.current?.[logical]?.records?.length || 0;
+    const next = value?.records?.length || 0;
+    if (next > current) await mergeLoaded({ manifest: man, [logical]: value });
+  }
+
+  async function ensureNearbyCore() {
+    if (!navigator.onLine) return;
+    for (const logical of ["airraid.json", "shelters.json"]) {
+      await ensureNationwide(logical);
+    }
+  }
+
   async function ensurePlaceData(choice = {}) {
     if (placeLock.current || downloadLock.current) return;
     const countyHint = choice.county || packCounty || manualCounty || localStorage.getItem("offline-prep-county") || "";
     if (dataRef.current?.["shelters.json"] && dataRef.current?.["airraid.json"]) {
-      if ((tab === "search" || tab === "go") && navigator.onLine) {
+      if ((tab === "search" || tab === "go" || tab === "map" || tab === "near") && navigator.onLine) {
         placeLock.current = true;
         setPlaceBusy(true);
         try {
-          for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
-            await ensureLogical(logical);
+          await ensureNearbyCore();
+          if (tab === "search" || tab === "go") {
+            for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
+              await ensureLogical(logical);
+            }
           }
         } finally {
           placeLock.current = false;
@@ -855,8 +904,9 @@ export function App() {
       setTierState((prev) => ({ first: true, core: prev.core }));
       setNearbyOk(true);
       localStorage.setItem("daione-nearby-ok", "1");
-      if (tab === "search" && navigator.onLine) {
-        for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json"]) {
+      if (navigator.onLine) await ensureNearbyCore();
+      if ((tab === "search" || tab === "go") && navigator.onLine) {
+        for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
           await ensureLogical(logical);
         }
       }
@@ -922,7 +972,9 @@ export function App() {
   function visibleRecords(key, bundle = dataRef.current || data) {
     const records = bundle?.[key + ".json"]?.records || [];
     if (!here) return records;
-    return recordsNear(records, here, hereCounty, key === "airraid" ? 20000 : 30000);
+    const near = recordsNear(records, here, hereCounty, key === "airraid" ? 20000 : 30000);
+    if (near.length) return near;
+    return records.filter((rec) => Number.isFinite(rec.lat) && Number.isFinite(rec.lon));
   }
 
   function geoFor(key, records) {
@@ -1467,10 +1519,12 @@ export function App() {
   async function saveKit(next) {
     setKit(next);
     await idbSet("kit", next);
+    if ((next || []).some((item) => item.checked || item.expiry)) askPersistAfterSave();
   }
   async function saveFamily(next) {
     setFamily(next);
     await idbSet("family", next);
+    if (familyHasContent(next)) askPersistAfterSave();
   }
 
   function openGuideLink(link) {
@@ -1831,7 +1885,7 @@ export function App() {
                         >
                           <span class="muted">{index + 1} · {layerLabel(item.type)}</span>
                           <strong>{item.name}</strong>
-                          <span class="place-walk">{walkLine(item)}</span>
+                          <span class="place-walk">{travelLine(item)}</span>
                           <span class="muted">{item.address}</span>
                         </button>
                       )) : <p class="muted">這附近還沒有可用的地點資料。</p>}
@@ -1844,7 +1898,7 @@ export function App() {
                             <button class="near-item" key={key} onClick={() => { setSelected({ ...item, type: key }); location.hash = "#/place/" + item.id; }}>
                               <span class="muted">{label}</span>
                               <strong>{item.name}</strong>
-                              <span class="place-walk">{walkLine(item)}</span>
+                              <span class="place-walk">{travelLine(item)}</span>
                             </button>
                           );
                         })}
@@ -1867,6 +1921,17 @@ export function App() {
         {tab === "home" ? (
           <>
             <AlertsPanel county={hereCounty || manualCounty || packCounty} online={online} />
+            <StoragePanel
+              evicted={evicted}
+              refreshDue={refreshDue}
+              persistNote={persistNote}
+              persistState={persistState}
+              packDate={manifest?.generatedAt || ""}
+              online={online}
+              onRedownload={() => downloadAll({ county: packCounty || manualCounty || hereCounty, fallback: !(packCounty || manualCounty || hereCounty) })}
+              onPersist={requestPersist}
+              onDismissRefresh={() => setRefreshDue(false)}
+            />
             <HomeScreen
               here={here}
               kit={kit}
@@ -1908,6 +1973,7 @@ export function App() {
             ready={ready}
             online={online}
             here={here}
+            county={hereCounty || manualCounty || packCounty}
             data={data}
             onLocate={locate}
             onNeed={(need) => { if (need) setMapNeed(need); }}
@@ -1983,7 +2049,7 @@ export function App() {
             {query.includes("附近") && here ? nearGroups.flatMap((group) => group.items.slice(0, 3).map((item) => (
               <button class="result card" key={"near-" + item.id} onClick={() => { setSelected(item); location.hash = "#/place/" + item.id; }}>
                 <strong>{item.name}</strong>
-                <span class="muted">{group.label} · {walkLine(item)}</span>
+                <span class="muted">{group.label} · {travelLine(item)}</span>
               </button>
             ))) : null}
             <div class="stack">
@@ -2208,6 +2274,7 @@ function DownloadPanel({ progress, onDownload, onImport, persistState, installEv
         {!easyMode ? <button onClick={onEasy}>{t("download.easy")}</button> : null}
       </div>
       <p class="muted">儲存狀態：{persistState}</p>
+      <p class="muted">{persistExplanation(ios)}</p>
       {estimate ? <p class="muted">{estimate}</p> : null}
       {awaitDownload || needCounty ? null : <button class="primary" onClick={onDownload} disabled={!!progress}>{progress ? "下載中" : t("download.start")}</button>}
       {awaitDownload ? <button class="primary" onClick={onDownload}>{t("download.start")}</button> : null}
@@ -2583,6 +2650,30 @@ function KitChecklist({ items, onChange, reminders }) {
   );
 }
 
+function StoragePanel({ evicted, refreshDue, persistNote, persistState, packDate, online, onRedownload, onPersist, onDismissRefresh }) {
+  return (
+    <article class="card stack" id="storage-panel">
+      <h2>這支手機上的資料</h2>
+      {evicted ? (
+        <>
+          <p role="status">先前下載的離線包已經不在這支手機上。瀏覽器可能清掉了資料。</p>
+          {online ? <button class="primary" onClick={onRedownload}>重新下載離線包</button> : <p>連上網路後，可以再下載一次。</p>}
+        </>
+      ) : null}
+      {refreshDue ? (
+        <>
+          <p>已經超過 30 天沒有打開。連線時請再打開一次，或更新離線包，資料才會保持在比較新的狀態。</p>
+          <button onClick={onDismissRefresh}>知道了</button>
+        </>
+      ) : null}
+      {persistNote ? <p>{persistExplanation(isIos(navigator.userAgent))}</p> : null}
+      <p>儲存狀態：{persistState}</p>
+      <p>資料日期：{packDate ? formatWhen(packDate) : "尚未下載"}</p>
+      {persistState === "已持久保存" ? null : <button onClick={onPersist}>請求持久保存</button>}
+    </article>
+  );
+}
+
 function HomeScreen({ here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
   const progress = kitProgress(kit);
   const left = Math.max(0, progress.total - progress.done);
@@ -2630,20 +2721,29 @@ function HomeScreen({ here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
   );
 }
 
-function ScenarioScreen({ id, ready, online, here, data, onLocate, onNeed, onOpenPlace, plainDefault }) {
+function ScenarioScreen({ id, ready, online, here, county, data, onLocate, onNeed, onOpenPlace, plainDefault }) {
   const scenario = scenarioById(id);
   const card = scenarioCard(id);
   const steps = scenarioSteps(id, 5);
-  const places = useMemo(() => {
-    if (!here || !data || !scenario.layers.length) return [];
-    const rows = [];
-    for (const key of scenario.layers) {
-      for (const item of nearest(data[key + ".json"]?.records || [], here.lat, here.lon, 4)) {
-        rows.push({ ...item, type: key });
-      }
-    }
-    return rows.sort((a, b) => a.meters - b.meters).slice(0, 4);
-  }, [here, data, scenario]);
+  const places = useMemo(() => scenarioPlaces(scenario, data, here, 4), [here, data, scenario]);
+  const flood = scenario.id === "typhoon" && here
+    ? floodAt(data?.["flood-24h350.geojson"], here.lon, here.lat)
+    : null;
+  const [alertCache, setAlertCache] = useState(() => readAlertCache());
+  useEffect(() => {
+    if (scenario.id !== "typhoon" || !online) return undefined;
+    let stop = false;
+    fetch("/api/alerts").then((res) => {
+      if (!res.ok) throw new Error("alerts");
+      return res.json();
+    }).then((body) => {
+      if (stop) return;
+      writeAlertCache(body);
+      setAlertCache(body);
+    }).catch(() => {});
+    return () => { stop = true; };
+  }, [scenario.id, online]);
+  const floodNotice = scenario.id === "typhoon" ? floodAlerts(alertCache?.alerts || [], county) : [];
   return (
     <section class="stack">
       <button class="back-link" onClick={() => { location.hash = "#/home"; }}>
@@ -2673,22 +2773,51 @@ function ScenarioScreen({ id, ready, online, here, data, onLocate, onNeed, onOpe
       </ol>
       <p class="muted">來源：{[...new Set(steps.map((step) => step.source))].join("、")}。<a href={steps[0].url}>官方頁面</a></p>
       {card.note ? <p class="muted">{card.note}</p> : null}
+      {scenario.id === "typhoon" ? (
+        <article class="card stack" id="flood-answer">
+          <h3>這個位置的淹水潛勢</h3>
+          {!here ? <p>先定位或選一個位置，才能對照官方淹水潛勢圖。</p> : <p>{floodSummary(flood)}</p>}
+          <p class="muted">官方避難收容清冊沒有標示哪一處地勢比較高。下面優先列出適用災害含「水災」的官方收容處所。</p>
+          <p class="muted">
+            連線時請看官方即時資訊：
+            <a href="https://fhy.wra.gov.tw/fhyv2/">水利署防災資訊網</a>
+            {" "}
+            <a href="https://www.cwa.gov.tw/">中央氣象署</a>
+            。這裡只提供連結，不抓取那些網頁的內容。
+          </p>
+          <h3>相關官方示警</h3>
+          {!county ? <p>選好縣市後，才能列出點名該縣市的淹水、道路封閉或水庫放流示警。</p> : null}
+          {county && !floodNotice.length ? <p>目前沒有點名{county}、而且和淹水、道路封閉或水庫放流相關的生效示警。文字若有，會照官方原文顯示。</p> : null}
+          {floodNotice.slice(0, 6).map((alert) => (
+            <div class="quote" key={alert.id}>
+              <strong>{alert.title}</strong>
+              <p>{alert.description}</p>
+              <p class="muted">來源：{alert.sender || "民生示警公開資料平台"}。發布時間：{alert.sent}。</p>
+            </div>
+          ))}
+          {!online ? <p class="muted">現在離線。上面若有示警，是上次連線時留下的資料，不是即時資料。</p> : null}
+        </article>
+      ) : null}
+      {scenario.id === "outage" ? (
+        <p class="card">供水站清冊的狀態是下載當下的資料。多數站點平時未開設，不能當成現在已經可以取水。開設與否以現場與自來水事業單位公告為準。沒有官方座標的站點只供搜尋。<a href="https://web.water.gov.tw/wateroff/">台灣自來水公司停水與臨時供水站查詢</a>　<a href="https://twmc.water.gov.taipei/twm2/twdmap/supply.html">臺北自來水事業處緊急取水站</a></p>
+      ) : null}
       {scenario.layers.length ? (
         <>
           <h3>最近能去哪</h3>
+          {beyondWalking(places) ? <p class="muted">最近的官方點超過步行距離時，仍列在這裡。較近的點附腳踏車與開車估算；很遠的點只列直線距離。</p> : null}
           {!ready ? <p class="card">{online ? "正在取得附近地點。步驟現在就能看。" : "現在沒有網路，也還沒有離線包。步驟現在就能看。"}</p> : null}
           {ready && !here ? (
             <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />定位找附近</button>
           ) : null}
           {places.map((item, index) => (
             <button class="near-item" key={item.id} onClick={() => onOpenPlace(item)}>
-              <span class="muted">{index + 1} · {layerLabel(item.type)}</span>
+              <span class="muted">{index + 1} · {layerLabel(item.type)}{item.hazards ? ` · ${item.hazards}` : ""}</span>
               <strong>{item.name}</strong>
-              <span class="place-walk">{walkLine(item)}</span>
-              <span class="muted">{item.address}</span>
+              <span class="place-walk">{travelLine(item)}</span>
+              <span class="muted">{[item.county, item.address].filter(Boolean).join(" · ")}</span>
             </button>
           ))}
-          {ready && here && !places.length ? <p class="muted">這附近還沒有可用的地點資料。請看現場標示，並聽現場人員指示。</p> : null}
+          {ready && here && !places.length ? <p class="muted">這份官方清冊目前沒有可標示的點。請看現場標示，並聽現場人員指示。</p> : null}
           <button onClick={() => { onNeed(scenario.need); location.hash = "#/map"; }}>
             <Icon name="map" size={20} />
             打開附近地圖
@@ -2734,10 +2863,11 @@ function PlaceScreen({ place, here, onBack, onCopy, onOpen }) {
       <article class="card">
         <span class={"place-badge " + (place.type || "")}>{layerLabel(place.type) || "地點"}</span>
         <h2 class="place-title">{place.name}</h2>
-        {located?.meters != null ? <p class="place-walk">{walkLine(located)}</p> : null}
+        {located?.meters != null ? <p class="place-walk">{travelLine(located)}</p> : null}
         <p>{place.address || "官方清單未列地址"}</p>
         {place.type === "hospitals" && (place.hazards || place.grade) ? <p>緊急醫療能力：{place.hazards || place.grade}</p> : null}
         {place.type === "water" && place.grade ? <p>{place.grade}</p> : null}
+        {place.type === "water" ? <p>平時未開設或尚未啟動的站點，不能當成現在已經可以取水。</p> : null}
         {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋。</p> : null}
         <div class="place-actions">
           <button onClick={() => onCopy(place)}><Icon name="copy" size={18} />複製地址</button>
@@ -2809,9 +2939,11 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
         ))}
       </ul>
       <p>儲存用量：{estimate || "尚未估算"}</p>
+      <p>儲存狀態：{persistState}</p>
+      <p class="muted">{persistExplanation(isIos(navigator.userAgent))}</p>
       <p>上次更新：{formatWhen(updated)}</p>
       <p>資料版本：{manifest?.version || "尚未下載"}</p>
-      {manifest?.generatedAt ? <p>資料產生時間：{formatWhen(manifest.generatedAt)}</p> : null}
+      {manifest?.generatedAt ? <p>資料日期：{formatWhen(manifest.generatedAt)}</p> : null}
       <button class="primary" onClick={onUpdate} disabled={!!progress}>更新資料</button>
       {persistState === "已持久保存" ? null : <button onClick={onPersist}>請求持久保存</button>}
       {progress ? <p>正在更新 {progress.label}（{progress.done}/{progress.total}）</p> : null}
@@ -2921,6 +3053,8 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         {manifest?.generatedAt ? <p>資料已產出 {Math.floor(daysSince(manifest.generatedAt))} 天。{daysSince(manifest.generatedAt) > (manifest.staleAfterDays || 180) ? "已超過建議更新期限，請以官方最新公告為準。" : "尚未超過 180 天的建議更新期限。"}</p> : null}
         <p>{estimate}</p>
         <p>儲存狀態：{persistState}</p>
+        <p class="muted">{persistExplanation(isIos(navigator.userAgent))}</p>
+        {manifest?.generatedAt ? <p>資料日期：{formatWhen(manifest.generatedAt)}</p> : null}
         {manifest ? <p>核心資料約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
         {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區、中油加油站、淹水 650 毫米圖層。斷層圖層是範圍，不是斷層線。</p> : null}
         {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方門牌比對座標，其餘保留地址供搜尋。</p> : null}

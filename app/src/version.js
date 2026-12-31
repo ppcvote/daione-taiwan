@@ -1,5 +1,5 @@
 /** Shell version shown in 更多. Bump this on every publish that must reach old installs. */
-export const APP_VERSION = "2026.12.31-13";
+export const APP_VERSION = "2026.12.31-14";
 
 export function versionParts(value) {
   return String(value || "")
