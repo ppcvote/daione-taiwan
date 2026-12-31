@@ -126,13 +126,15 @@ export function makeDocs(bundle, guides = []) {
   return docs;
 }
 
+export const INDEX_OPTIONS = {
+  fields: ["title", "text", "county", "alias"],
+  storeFields: ["id", "kind", "title", "county", "layer", "lon", "lat", "page", "source", "alias"],
+  tokenize,
+  searchOptions: { tokenize, prefix: true, fuzzy: 0.1, boost: { title: 4, alias: 3 } },
+};
+
 export function buildIndex(docs) {
-  const mini = new MiniSearch({
-    fields: ["title", "text", "county", "alias"],
-    storeFields: ["id", "kind", "title", "county", "layer", "lon", "lat", "page", "source", "alias"],
-    tokenize,
-    searchOptions: { tokenize, prefix: true, fuzzy: 0.1, boost: { title: 4, alias: 3 } },
-  });
+  const mini = new MiniSearch(INDEX_OPTIONS);
   const seen = new Map();
   const unique = docs.map((doc) => {
     const count = (seen.get(doc.id) || 0) + 1;
@@ -216,6 +218,31 @@ export function searchIndex(mini, query, limit = 40, options = {}) {
 
 export function searchNote(query) {
   return resolveAlias(query)?.note || "";
+}
+
+/** Instant hits for common names. The map is built from official facility titles. */
+export function prefixHits(map, query, limit = 12, layer = "") {
+  const q = norm(query);
+  if (!map?.entries || q.length < 2) return [];
+  const exact = map.entries[q];
+  if (exact?.length) return exact.filter((hit) => !layer || hit.layer === layer).slice(0, limit);
+  const found = [];
+  const seen = new Set();
+  for (const [key, hits] of Object.entries(map.entries)) {
+    if (!(key.startsWith(q) || (q.startsWith(key) && key.length >= 2))) continue;
+    for (const hit of hits) {
+      if (layer && hit.layer !== layer) continue;
+      if (seen.has(hit.id)) continue;
+      seen.add(hit.id);
+      found.push(hit);
+      if (found.length >= limit) return found;
+    }
+  }
+  return found;
+}
+
+export function loadSerializedIndex(json) {
+  return MiniSearch.loadJSON(typeof json === "string" ? json : JSON.stringify(json), INDEX_OPTIONS);
 }
 
 function mixLayers(ranked, layers, limit) {

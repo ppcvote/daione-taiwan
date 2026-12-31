@@ -384,6 +384,14 @@
           "source": "全民國防應變手冊",
           "page": "10",
           "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418"
+        },
+        {
+          "heading": "報平安",
+          "quote": "「1991急難通信平臺」之「網路留言板」及「電話語音」將於111年12月31日終止服務，不過為滿足災時報平安之需求將以「親友協尋」功能取代，可由本署「消防防災e點通」APP(網頁版為「全民防災e點通」)進入。",
+          "source": "內政部消防署",
+          "page": "行政公告 111-10-13",
+          "url": "https://www.moi.gov.tw/News_Content.aspx?n=9&s=266809",
+          "note": "全民防災 e 點通：https://bear.emic.gov.tw/MY/#/ 。災區親友現況查詢：https://portal2.emic.gov.tw/FIS2_Develop/Masses/Home/Login 。"
         }
       ]
     },
@@ -613,6 +621,11 @@
           "layer": "shelters"
         },
         {
+          "label": "查看供水站",
+          "action": "near",
+          "layer": "water"
+        },
+        {
           "label": "看收音機怎麼聽",
           "action": "guide",
           "layer": "card-radio"
@@ -624,6 +637,12 @@
           "source": "全民國防應變手冊",
           "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
           "page": "31"
+        },
+        {
+          "text": "民眾有儲水時宜使用濾水器、逆滲透或蒸餾並煮沸後飲用，確認停水後，立即關閉抽水機電源。戰時啟動分區供水措施，當地自來水事業單位會以宣傳車及廣播方式宣導供水站位置及供水時間，民眾亦可洽鄰近村 ( 里 ) 辦公室得知相關訊息以配合取水。",
+          "source": "全民國防應變手冊",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "page": "30"
         },
         {
           "text": "拔除插座上電器插頭，避免復電時造成電器損壞。",
@@ -811,6 +830,11 @@
           "label": "查看避難收容處所",
           "action": "near",
           "layer": "shelters"
+        },
+        {
+          "label": "查看急救責任醫院",
+          "action": "near",
+          "layer": "hospitals"
         }
       ],
       "steps": [
@@ -837,6 +861,12 @@
           "source": "臺灣全民安全指引",
           "page": "災害應對",
           "url": "https://prepare.mnd.gov.tw/emergency-responses"
+        },
+        {
+          "text": "以家 ( 公 ) 用、行動電話撥打求救專線，於周邊安全地點等待救援。送往就近醫療院所或急救站救治。",
+          "source": "全民國防應變手冊",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "page": "36"
         }
       ]
     },
@@ -898,6 +928,11 @@
           "label": "打開避難包清單",
           "action": "kit",
           "layer": ""
+        },
+        {
+          "label": "查看配售站",
+          "action": "near",
+          "layer": "supply"
         }
       ],
       "steps": [

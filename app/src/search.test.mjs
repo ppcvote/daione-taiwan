@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { GUIDES } from "./guides.js";
-import { buildIndex, makeDocs, searchIndex } from "./search.js";
+import { buildIndex, makeDocs, prefixHits, searchIndex } from "./search.js";
+import prefixMap from "./prefix-map.json" with { type: "json" };
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../public/data");
@@ -50,6 +51,12 @@ const mini = buildIndex(makeDocs(loadBundle(), GUIDES));
 function top(query, n = 5, layer = "") {
   return searchIndex(mini, query, n, { layer });
 }
+
+test("prefix map answers 台大醫院 before the full index", () => {
+  const hits = prefixHits(prefixMap, "台大醫院");
+  assert.equal(hits[0].title, "國立台灣大學醫學院附設醫院");
+  assert.equal(prefixHits(prefixMap, "臺大醫院")[0].title, "國立台灣大學醫學院附設醫院");
+});
 
 test("台大醫院 ranks the main NTU hospital first", () => {
   const hits = top("台大醫院");

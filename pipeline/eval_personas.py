@@ -866,6 +866,9 @@ def main():
         for item in audit:
             writer.writerow({k: item[k] for k in fields})
 
+    online = score_online_models(personas, items_by_id)
+    (prefix / "online-summary.json").write_text(json.dumps(online, ensure_ascii=False, indent=2), encoding="utf-8")
+
     print(json.dumps({
         "label": label,
         "questions": answered,
@@ -875,7 +878,103 @@ def main():
         "downloaded": summary["downloadedShare"],
         "contentItems": summary["contentItems"],
         "duplicates": len(duplicates),
+        "onlineWithPack": online["withCountyPack"],
+        "onlineWithoutPack": online["withoutCountyPack"],
     }, ensure_ascii=False))
+
+
+# Realistic connectivity is a separate model. It does not change the old scores.
+ONLINE_BASE = {
+    "comms": 0.0,
+    "airraid": 0.35,
+    "quake": 0.62,
+    "outage": 0.70,
+    "typhoon": 0.78,
+    "nuclear": 0.72,
+    "island": 0.64,
+    "supply": 0.84,
+    "rumor": 0.88,
+}
+
+
+def online_share(persona, scenario):
+    if scenario == "comms":
+        return 0.0
+    share = ONLINE_BASE[scenario]
+    if persona["age"] == "65+":
+        share -= 0.08
+    if persona["phone"] == "lowend":
+        share -= 0.06
+    if persona["setting"] == "rural":
+        share -= 0.05
+    return min(0.95, max(0.05, share))
+
+
+def score_online_models(personas, items_by_id):
+    rng = np.random.default_rng(SEED + 17)
+    draws = []
+    for persona in personas:
+        for scenario in persona["scenarios"]:
+            draws.append((persona, scenario, bool(rng.random() < online_share(persona, scenario))))
+
+    def run(pack):
+        counts = Counter()
+        map_none = 0
+        online_questions = 0
+        offline_questions = 0
+        for persona, scenario, online in draws:
+            for qid, prompt, layer, content_ids in QUESTIONS[scenario]:
+                if layer:
+                    if online or pack:
+                        open_persona = dict(persona)
+                        open_persona["downloaded"] = True
+                        open_persona["pack"] = "core"
+                        status, reason, _fields = score_map_question(qid, layer, open_persona, persona["distance_m"])
+                    else:
+                        status, reason = "none", "提問當下離線，而且沒有縣市包，地圖題無法作答"
+                    if status == "none":
+                        map_none += 1
+                else:
+                    status, reason = score_text_question(qid, persona, items_by_id)
+                counts[status] += 1
+                if online:
+                    online_questions += 1
+                else:
+                    offline_questions += 1
+        total = sum(counts.values()) or 1
+        return {
+            "questions": total,
+            "full": counts["full"],
+            "partial": counts["partial"],
+            "none": counts["none"],
+            "fullShare": round(counts["full"] / total, 4),
+            "partialShare": round(counts["partial"] / total, 4),
+            "noneShare": round(counts["none"] / total, 4),
+            "mapNone": map_none,
+            "onlineQuestions": online_questions,
+            "offlineQuestions": offline_questions,
+        }
+
+    online_person_scenarios = sum(1 for _p, _s, online in draws if online)
+    return {
+        "model": "online-realistic",
+        "seed": SEED + 17,
+        "assumptions": {
+            "oldModel": "舊模型維持不變：沒有下載離線資料時，地圖題一律無法回答。這是離線限定假設，不是這次新模型。",
+            "onlineFirst": "新模型假設：提問當下若手機連得上網，地圖資料可以即時取得，不必先下載縣市包。",
+            "comms": "通訊中斷情境視為電信中斷，連線比例 0。",
+            "airraid": "空襲情境不假設全面斷訊，但網路壅塞，基準連線比例 0.35。",
+            "other": "地震 0.62、停電 0.70、颱風 0.78、核子事故 0.72、離島 0.64、物資 0.84、假訊息 0.88。",
+            "adjustments": "65 歲以上減 8 個百分點，低階手機減 6 個百分點，鄉村減 5 個百分點。通訊中斷以外，最低 0.05、最高 0.95。",
+            "pack": "有縣市包時，離線仍可用已下載的全國點位作答。沒有縣市包且離線時，地圖題無法回答。文字題兩種情況都沿用舊評分。",
+            "notMeasured": "這些連線比例是寫明的假設，不是電信業者或使用者的實測。",
+        },
+        "scenarioOnlineBase": ONLINE_BASE,
+        "personaScenarios": len(draws),
+        "onlinePersonaScenarios": online_person_scenarios,
+        "withCountyPack": run(True),
+        "withoutCountyPack": run(False),
+    }
 
 
 if __name__ == "__main__":

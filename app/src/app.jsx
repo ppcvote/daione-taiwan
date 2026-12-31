@@ -4,7 +4,10 @@ import { emptyFamily, familyHasContent, familySummary } from "./family-plan.js";
 import { GUIDES } from "./guides.js";
 import { ALERT_CARDS, QUICK_CARDS } from "./cards.js";
 import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
-import { TYPE_FILTERS, buildIndex, makeDocs, searchIndex, searchNote } from "./search.js";
+import { TYPE_FILTERS, buildIndex, makeDocs, prefixHits, searchIndex, searchNote } from "./search.js";
+import prefixMap from "./prefix-map.json";
+import { countyAlerts, readAlertCache, writeAlertCache } from "./alerts.js";
+import { plainLines, speakZhTw, speechAvailable } from "./plain.js";
 import { buildCountyPayload, packToBundle, shareJson, verifyPack, wrapPack } from "./share.js";
 import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
@@ -258,6 +261,7 @@ export function App() {
   const [largeText, setLargeText] = useState(localStorage.getItem("large-text") === "1");
   const [highContrast, setHighContrast] = useState(localStorage.getItem("high-contrast") === "1");
   const [easyMode, setEasyMode] = useState(localStorage.getItem("easy-mode") === "1");
+  const [elderMode, setElderMode] = useState(localStorage.getItem("elder-mode") === "1");
   const [updateDiff, setUpdateDiff] = useState("");
   const [readyInfo, setReadyInfo] = useState(null);
   const [ready, setReady] = useState(false);
@@ -314,6 +318,8 @@ export function App() {
   const indexRef = useRef(null);
   const workerRef = useRef(null);
   const searchToken = useRef(0);
+  const queryRef = useRef("");
+  const filterRef = useRef("");
   const dataRef = useRef(null);
   const geoCache = useRef(new Map());
   const [indexReady, setIndexReady] = useState(false);
@@ -384,12 +390,13 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.toggleAttribute("data-large", largeText);
+    document.documentElement.toggleAttribute("data-large", largeText || elderMode);
     document.documentElement.toggleAttribute("data-contrast", highContrast);
     localStorage.setItem("large-text", largeText ? "1" : "0");
     localStorage.setItem("high-contrast", highContrast ? "1" : "0");
     localStorage.setItem("easy-mode", easyMode ? "1" : "0");
-  }, [largeText, highContrast, easyMode]);
+    localStorage.setItem("elder-mode", elderMode ? "1" : "0");
+  }, [largeText, highContrast, easyMode, elderMode]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -404,8 +411,8 @@ export function App() {
     map.setPaintProperty("bg", "background-color", dark ? "#2c261f" : "#e7efe0");
   }, [theme, tab]);
 
-  function scheduleIndex(bundle) {
-    const docs = makeDocs(bundle, [...GUIDES, ...QUICK_CARDS.map((card) => ({
+  function guideDocs() {
+    return [...GUIDES, ...QUICK_CARDS.map((card) => ({
       id: card.id,
       title: card.title,
       sections: card.steps.map((step) => ({ heading: card.title, quote: step.text, source: step.source })),
@@ -413,28 +420,45 @@ export function App() {
       id: card.id,
       title: card.title,
       sections: card.sections,
-    }))]);
-    setIndexReady(false);
-    workerRef.current?.terminate();
+    }))];
+  }
+
+  function searchIndexUrls(county) {
+    const roots = [...new Set([dataRootRef.current, "/data/", "/__cursor/assets/data/"].filter(Boolean))];
+    const files = ["search/core.json.gz"];
+    if (county) files.push(`search/county-${county}.json.gz`);
+    return files.flatMap((file) => roots.map((root) => root + file));
+  }
+
+  function scheduleIndex(bundle) {
+    const county = packCounty || manualCounty || localStorage.getItem("offline-prep-county") || "";
+    const urls = searchIndexUrls(county);
+    const docs = bundle && Object.keys(bundle).length ? makeDocs(bundle, guideDocs()) : null;
     try {
-      const worker = new Worker(new URL("./search-worker.js", import.meta.url), { type: "module" });
-      workerRef.current = worker;
-      worker.onmessage = (event) => {
-        if (event.data?.type === "ready") setIndexReady(true);
-        if (event.data?.type === "results" && event.data.token === searchToken.current) {
-          setResults(event.data.results || []);
-          setQueryNote(event.data.note || "");
-        }
-      };
-      worker.onerror = () => {
-        worker.terminate();
-        if (workerRef.current === worker) workerRef.current = null;
-        indexRef.current = buildIndex(docs);
-        setIndexReady(true);
-      };
-      worker.postMessage({ type: "build", docs });
+      if (!workerRef.current) {
+        const worker = new Worker(new URL("./search-worker.js", import.meta.url), { type: "module" });
+        workerRef.current = worker;
+        worker.onmessage = (event) => {
+          if (event.data?.type === "ready") setIndexReady(true);
+          if (event.data?.type === "missing" && docs) worker.postMessage({ type: "build", docs });
+          if (event.data?.type === "results" && event.data.token === searchToken.current) {
+            const next = event.data.results || [];
+            const instant = prefixHits(prefixMap, queryRef.current, 12, filterRef.current);
+            const ids = new Set(instant.map((hit) => hit.id));
+            setResults(next.length ? [...instant, ...next.filter((hit) => !ids.has(hit.id))] : instant);
+            setQueryNote(event.data.note || "");
+          }
+        };
+        worker.onerror = () => {
+          worker.terminate();
+          if (workerRef.current === worker) workerRef.current = null;
+          if (docs) indexRef.current = buildIndex(docs);
+          setIndexReady(true);
+        };
+      }
+      workerRef.current.postMessage({ type: "load", urls, docs });
     } catch {
-      indexRef.current = buildIndex(docs);
+      if (docs) indexRef.current = buildIndex(docs);
       setIndexReady(true);
     }
   }
@@ -863,15 +887,34 @@ export function App() {
   }, [here, data, manualCounty]);
 
   useEffect(() => {
-    if (tab !== "search" || !indexReady) return;
-    if (workerRef.current) {
-      const token = searchToken.current + 1;
-      searchToken.current = token;
-      workerRef.current.postMessage({ type: "search", token, query, layer: typeFilter });
-      return;
+    if (tab !== "search") return;
+    scheduleIndex(dataRef.current || {});
+  }, [tab, packCounty, manualCounty]);
+
+  useEffect(() => {
+    if (tab !== "search") return;
+    queryRef.current = query;
+    filterRef.current = typeFilter;
+    const instant = prefixHits(prefixMap, query, 12, typeFilter);
+    if (instant.length) {
+      setResults(instant);
+      setQueryNote(searchNote(query));
+    } else if (!query.trim()) {
+      setResults([]);
+      setQueryNote("");
     }
-    setResults(searchIndex(indexRef.current, query, 40, { layer: typeFilter }));
-    setQueryNote(searchNote(query));
+    if (!indexReady || !query.trim()) return undefined;
+    const timer = setTimeout(() => {
+      if (workerRef.current) {
+        const token = searchToken.current + 1;
+        searchToken.current = token;
+        workerRef.current.postMessage({ type: "search", token, query, layer: typeFilter });
+        return;
+      }
+      setResults(searchIndex(indexRef.current, query, 40, { layer: typeFilter }));
+      setQueryNote(searchNote(query));
+    }, instant.length ? 180 : 120);
+    return () => clearTimeout(timer);
   }, [query, tab, indexReady, typeFilter]);
 
   function visibleRecords(key, bundle = dataRef.current || data) {
@@ -1821,6 +1864,7 @@ export function App() {
 
         {tab === "home" ? (
           <>
+            <AlertsPanel county={hereCounty || manualCounty || packCounty} online={online} />
             <HomeScreen
               here={here}
               kit={kit}
@@ -1857,6 +1901,7 @@ export function App() {
 
         {tab === "go" ? (
           <ScenarioScreen
+            plainDefault={elderMode || easyMode}
             id={pageId}
             ready={ready}
             online={online}
@@ -1928,7 +1973,7 @@ export function App() {
                 </button>
               ))}
             </div>
-            <p class="muted" role="status">{indexReady ? "可搜尋名稱、地址、縣市，以及官方手冊逐字內容。臺與台視為相同。" : "正在準備搜尋索引，地圖可以先使用。"}</p>
+            <p class="muted" role="status">{indexReady || prefixMap?.entries ? "可搜尋名稱、地址、縣市，以及官方手冊逐字內容。臺與台視為相同。" : "正在準備搜尋索引，地圖可以先使用。"}</p>
             {queryNote ? <p class="card" role="note">{queryNote}</p> : null}
             {query.includes("附近") ? (
               <p class="muted">{here ? "已依目前位置列出附近地點，也可繼續用關鍵字搜尋。" : "要查附近地點，請先到地圖按一鍵定位，或在附近頁手動選位置。"}</p>
@@ -1940,7 +1985,7 @@ export function App() {
               </button>
             ))) : null}
             <div class="stack">
-              {indexReady && query.trim() && results.length === 0 && !(query.includes("附近") && here) ? (
+              {query.trim() && results.length === 0 && indexReady && !(query.includes("附近") && here) ? (
                 <div class="card empty-state">
                   <EmptyArt kind="search" />
                   <p>巷子裡沒找到「{query}」。可改搜縣市、設施名稱，或臺／台其中一種寫法。</p>
@@ -2045,6 +2090,7 @@ export function App() {
             alertAudio={alertAudio}
             onDownloadAudio={downloadAlertAudio}
             shareStatus={shareStatus}
+            plainDefault={elderMode || easyMode}
           />
         ) : null}
 
@@ -2106,6 +2152,8 @@ export function App() {
             setHighContrast={setHighContrast}
             easyMode={easyMode}
             setEasyMode={setEasyMode}
+            elderMode={elderMode}
+            setElderMode={setElderMode}
             onPrint={printAreaSheet}
             onImportBasemap={importBasemapFile}
             updateDiff={updateDiff}
@@ -2222,16 +2270,103 @@ function PlaceMeta({ place }) {
   );
 }
 
-function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus }) {
+function ReadAloud({ text }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { setReady(speechAvailable()); }, []);
+  if (!ready) return null;
+  return <button type="button" onClick={() => speakZhTw(text)}>朗讀</button>;
+}
+
+function CardPlain({ id, lines, sourceText, plainDefault }) {
+  const [plain, setPlain] = useState(!!plainDefault);
+  useEffect(() => { setPlain(!!plainDefault); }, [plainDefault, id]);
+  const shown = plain ? lines : null;
+  return (
+    <div class="plain-block">
+      <div class="row">
+        <button type="button" aria-pressed={plain} onClick={() => setPlain((value) => !value)}>{plain ? "看官方原文" : "簡單版"}</button>
+        <ReadAloud text={plain ? lines.join("") : sourceText} />
+      </div>
+      {plain ? (
+        <div class="plain-lines">
+          <p class="review-status">簡單版 · 未審閱。短句只拆開下方官方原文，沒有新增事實。</p>
+          {shown.map((line) => <p key={line}>{line}</p>)}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AlertsPanel({ county, online }) {
+  const [cache, setCache] = useState(() => readAlertCache());
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!online) {
+      setStatus(cache ? "offline" : "offline-empty");
+      return undefined;
+    }
+    let stop = false;
+    setStatus("loading");
+    fetch("/api/alerts").then((res) => {
+      if (!res.ok) throw new Error("alerts");
+      return res.json();
+    }).then((body) => {
+      if (stop) return;
+      writeAlertCache(body);
+      setCache(body);
+      setStatus("live");
+    }).catch(() => {
+      if (!stop) setStatus(cache ? "cached" : "failed");
+    });
+    return () => { stop = true; };
+  }, [online]);
+  if (!county) return null;
+  const rows = countyAlerts(cache?.alerts || [], county);
+  const when = cache?.fetchedAt ? new Date(cache.fetchedAt).toLocaleString("zh-TW", { hour12: false, timeZone: "Asia/Taipei" }) : "";
+  return (
+    <article class="card stack" id="live-alerts">
+      <h2>本縣市官方示警</h2>
+      <p class="muted">來源：國家災害防救科技中心民生示警公開資料平台。文字照官方原文，沒有改寫。這不能取代國家級警報。</p>
+      {!online && cache ? <p role="status">現在離線。下面是上次取得的示警，取得時間 {when}。不是即時資料。</p> : null}
+      {online && status === "loading" && !cache ? <p role="status">正在取得官方示警。</p> : null}
+      {status === "failed" || status === "offline-empty" ? <p role="status">現在取不到官方示警。<a href="https://alerts.ncdr.nat.gov.tw/web">打開民生示警公開資料平台</a></p> : null}
+      {online && cache && status !== "live" ? <p class="muted">上次取得時間 {when}。</p> : null}
+      {online && status === "live" ? <p class="muted">取得時間 {when}。平台資料標示為 Public Domain。</p> : null}
+      {cache && rows.length === 0 ? <p>目前沒有點名{county}的生效示警。</p> : null}
+      {rows.slice(0, 8).map((alert) => (
+        <div class="quote" key={alert.id}>
+          <strong>{alert.title}</strong>
+          <p>{alert.description}</p>
+          <p class="muted">來源：{alert.sender || "民生示警公開資料平台"}。發布時間：{alert.sent}。</p>
+          <p class="muted">
+            {alert.web ? <a href={alert.web}>官方頁面</a> : null}
+            {alert.web ? " " : ""}
+            <a href={alert.capUrl}>CAP 原文</a>
+            {" "}
+            <a href="https://alerts.ncdr.nat.gov.tw/web">示警平台</a>
+          </p>
+        </div>
+      ))}
+    </article>
+  );
+}
+
+function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, shareStatus, plainDefault }) {
   return (
     <section>
-      <p class="muted">步驟照官方原文，頁碼寫在各段後面。</p>
+      <p class="muted">步驟照官方原文，頁碼寫在各段後面。簡單版只把原文拆成短句，並標示未審閱。</p>
       <button onClick={() => { location.hash = "#/kit"; }}>打開避難包清單</button>
       <h2>情境速查卡</h2>
       {QUICK_CARDS.map((card) => (
         <article class="card quick-card" key={card.id} id={card.id}>
           <h3>{card.title}</h3>
           <p class="review-status">{reviewLabel(card.id)}</p>
+          <CardPlain
+            id={card.id}
+            plainDefault={plainDefault}
+            sourceText={card.steps.map((step) => step.text).join("")}
+            lines={card.steps.flatMap((step) => plainLines(step.text))}
+          />
           {card.steps.map((step, index) => (
             <div class="quote step" key={step.text}>
               <p><span class="step-num">{index + 1}</span>{step.text} <span class="muted">（{step.page}）</span></p>
@@ -2251,6 +2386,12 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
         <article class="card quick-card" key={card.id} id={card.id}>
           <h3>{card.title}</h3>
           <p class="review-status">{reviewLabel(card.id)}</p>
+          <CardPlain
+            id={card.id}
+            plainDefault={plainDefault}
+            sourceText={card.sections.map((sec) => sec.quote).join("")}
+            lines={card.sections.flatMap((sec) => plainLines(sec.quote))}
+          />
           {card.note ? <p class="muted">{card.note}</p> : null}
           {card.sections.map((sec) => (
             <div class="quote step" key={sec.heading}>
@@ -2283,6 +2424,12 @@ function Guides({ manifest, handbookRoot, onLink, alertAudio, onDownloadAudio, s
         <article class="card" key={guide.id} id={guide.id}>
           <h3>{guide.title}</h3>
           <p class="review-status">{reviewLabel(guide.id)}</p>
+          <CardPlain
+            id={guide.id}
+            plainDefault={plainDefault}
+            sourceText={guide.sections.map((sec) => sec.quote).join("")}
+            lines={guide.sections.flatMap((sec) => plainLines(sec.quote))}
+          />
           {guide.sections.map((sec) => (
             <div class="quote" key={sec.heading}>
               <strong>{sec.heading}</strong>
@@ -2481,7 +2628,7 @@ function HomeScreen({ here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
   );
 }
 
-function ScenarioScreen({ id, ready, online, here, data, onLocate, onNeed, onOpenPlace }) {
+function ScenarioScreen({ id, ready, online, here, data, onLocate, onNeed, onOpenPlace, plainDefault }) {
   const scenario = scenarioById(id);
   const card = scenarioCard(id);
   const steps = scenarioSteps(id, 5);
@@ -2504,6 +2651,12 @@ function ScenarioScreen({ id, ready, online, here, data, onLocate, onNeed, onOpe
       <h2>{scenario.title}</h2>
       <p class="review-status">{reviewLabel(scenario.cardId)}</p>
       <p>{scenario.hint}。步驟照官方原文，頁碼寫在各段後面。</p>
+      <CardPlain
+        id={scenario.cardId}
+        plainDefault={plainDefault}
+        sourceText={steps.map((step) => step.text).join("")}
+        lines={steps.flatMap((step) => plainLines(step.text))}
+      />
       <h3>照這幾步做</h3>
       <ol class="steps">
         {steps.map((step, index) => (
@@ -2673,7 +2826,7 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, elderMode, setElderMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
@@ -2796,6 +2949,8 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <label class="row"><input type="checkbox" checked={largeText} onChange={(e) => setLargeText(e.target.checked)} /> 字再大一點</label>
         <label class="row"><input type="checkbox" checked={highContrast} onChange={(e) => setHighContrast(e.target.checked)} /> 高對比</label>
         <label class="row"><input type="checkbox" checked={easyMode} onChange={(e) => { setEasyMode(e.target.checked); if (e.target.checked) location.hash = "#/home"; }} /> 簡易首頁</label>
+        <label class="row"><input type="checkbox" checked={!!elderMode} onChange={(e) => setElderMode(e.target.checked)} /> 長輩模式</label>
+        <p class="muted">長輩模式會把字放大，指引卡預設改成簡單版。簡單版只把官方原文拆成短句，未審閱。</p>
         <p class="muted">語言：目前畫面是繁體中文。其他語言會在審閱完成後才放上。</p>
       </article>
 

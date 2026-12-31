@@ -462,7 +462,7 @@ def main() -> None:
     nominatim = "--nominatim" in sys.argv
     osm_filled = 0
     if nominatim:
-        pending = [rec for rec in records if rec.get("x") is None and rec.get("a") and rec.get("c") in missing_files]
+        pending = [rec for rec in records if rec.get("x") is None and rec.get("a")]
         print(f"nominatim last resort for {len(pending)} hospitals", flush=True)
         osm_filled = nominatim_fill(pending, counties)
 

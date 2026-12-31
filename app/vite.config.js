@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import preact from "@preact/preset-vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { APP_VERSION } from "./src/version.js";
+import { alertsMiddleware } from "./server/alerts-proxy.mjs";
 
 function reloadClientsOnActivate() {
   return {
@@ -25,6 +26,18 @@ self.addEventListener("activate",(event)=>{event.waitUntil(self.clients.claim().
   };
 }
 
+function alertsProxy() {
+  return {
+    name: "alerts-proxy",
+    configureServer(server) {
+      server.middlewares.use(alertsMiddleware());
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(alertsMiddleware());
+    },
+  };
+}
+
 function writeVersionFile() {
   return {
     name: "write-version-json",
@@ -40,6 +53,7 @@ function writeVersionFile() {
 export default defineConfig({
   plugins: [
     preact(),
+    alertsProxy(),
     writeVersionFile(),
     VitePWA({
       registerType: "autoUpdate",
@@ -84,6 +98,15 @@ export default defineConfig({
               cacheName: "daione-version",
               networkTimeoutSeconds: 3,
               expiration: { maxEntries: 2 },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname === "/api/alerts",
+            handler: "NetworkFirst",
+            options: {
+              cacheName: "daione-live-alerts",
+              networkTimeoutSeconds: 8,
+              expiration: { maxEntries: 2, maxAgeSeconds: 60 * 30 },
             },
           },
           {
