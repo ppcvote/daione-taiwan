@@ -260,7 +260,7 @@ def content_items(bundle):
         })
     ui = [
         ("ui-banner", "本服務供防災準備參考，不能取代官方警報與指示。遇緊急狀況請依警報聲、國家級警報與現場引導行動。"),
-        ("ui-download", "地圖和搜尋要先下載。指引、警報說明和避難包清單現在就能看。"),
+        ("ui-download", "指引、警報說明和避難包清單現在就能看。接著會先下載你所在縣市的防空、避難所和 AED，再下載其餘全國資料。"),
         ("ui-home", "別慌，先看最近的避難處"),
         ("ui-guide-intro", "步驟照官方原文，頁碼寫在各段後面。"),
         ("ui-place-source", "來源：機關"),
@@ -378,9 +378,14 @@ def assign_scenarios(rng, persona):
     return picked
 
 
+FIRST_PACK_LAYERS = {"airraid", "shelters", "aed"}
+
+
 def score_map_question(qid, layer, persona, dist):
     if not persona["downloaded"]:
         return "none", "尚未下載離線資料，地圖題無法作答", []
+    if persona.get("pack") == "first" and layer not in FIRST_PACK_LAYERS:
+        return "none", "只有首次包，這個圖層要等全國核心資料下載完", []
     meters = dist.get(layer)
     if meters is None:
         return "none", "這個位置找不到可上圖的官方點位", []
@@ -516,7 +521,24 @@ def main():
                 download_p -= 0.12
             if age == "0-14":
                 download_p -= 0.08
-            downloaded = bool(rng.random() < max(0.12, download_p))
+            if label == "tiers":
+                # First open now starts the county pack. Every persona in this
+                # run is modelled as having at least that pack. Full-core
+                # completion is a stated assumption, not a measured rate:
+                # gzip core is 4,745,376 bytes and the download starts by itself
+                # and can resume, so the base completion share is 0.74.
+                downloaded = True
+                core_p = 0.74
+                if age == "65+":
+                    core_p -= 0.08
+                if phone == "lowend":
+                    core_p -= 0.06
+                if age == "0-14":
+                    core_p -= 0.04
+                core_done = bool(rng.random() < max(0.55, core_p))
+            else:
+                downloaded = bool(rng.random() < max(0.12, download_p))
+                core_done = downloaded
             setting = urban_rural(village["town"])
             if setting == "urban":
                 housing = weighted_choice(rng, ["highrise", "apartment", "house"], [0.34, 0.51, 0.15])
@@ -534,6 +556,8 @@ def main():
                 "mobility": mobility,
                 "phone": phone,
                 "downloaded": downloaded,
+                "core": core_done,
+                "pack": "core" if core_done else ("first" if downloaded else "none"),
                 "language": language,
                 "kids": bool(rng.random() < 0.28),
                 "pets": bool(rng.random() < 0.22),
@@ -548,6 +572,7 @@ def main():
         dist = {}
         if persona["lon"] is None:
             persona["distance_m"] = dist
+            persona["distance_first"] = {}
             continue
         lon, lat = persona["lon"], persona["lat"]
         for key in ("shelters", "airraid", "aed", "hospitals", "supply", "police"):
@@ -562,6 +587,16 @@ def main():
         _, n2 = nearest(lon, lat, layers["nuclear_shelter"][1], layers["nuclear_shelter"][2])
         dist["nuclear"] = min([m for m in (n1, n2) if m is not None], default=None)
         persona["distance_m"] = dist
+        first = {}
+        for key in ("shelters", "airraid", "aed"):
+            kept, lons, lats = layers[key]
+            idx = [i for i, rec in enumerate(kept) if rec.get("c") == persona["county"]]
+            if not idx:
+                first[key] = None
+            else:
+                _, meters = nearest(lon, lat, lons[idx], lats[idx])
+                first[key] = meters
+        persona["distance_first"] = first
 
     content = dump_content()
     items = content_items(content)
@@ -574,9 +609,12 @@ def main():
         for scenario in persona["scenarios"]:
             for qid, prompt, layer, content_ids in QUESTIONS[scenario]:
                 if layer:
-                    status, reason, fields = score_map_question(qid, layer, persona, persona["distance_m"])
+                    distances = persona["distance_m"]
+                    if label == "tiers" and not persona["core"]:
+                        distances = persona["distance_first"]
+                    status, reason, fields = score_map_question(qid, layer, persona, distances)
                     # The before card did not show floor. Count that field only after the card shows it.
-                    if label != "after":
+                    if label == "before":
                         fields = [field for field in fields if field != "field-floor"]
                         content_ids = [item_id for item_id in content_ids if item_id != "field-floor"]
                     used = list(content_ids) + fields
@@ -744,6 +782,16 @@ def main():
         "downloadedOnly": share_block(downloaded_rows),
         "notDownloadedOnly": share_block(not_rows),
         "downloadedShare": round(sum(p["downloaded"] for p in personas) / len(personas), 4),
+        "firstPackShare": round(sum(p["downloaded"] for p in personas) / len(personas), 4),
+        "coreShare": round(sum(p.get("core") for p in personas) / len(personas), 4),
+        "tierAssumption": None if label != "tiers" else {
+            "firstPack": "每位模擬居民都至少有首次包。這是依新的首次開啟流程做的模型，不是實測下載率。",
+            "coreBase": 0.74,
+            "coreAdjustments": "65 歲以上減 8 個百分點，低階機減 6 個百分點，0–14 歲減 4 個百分點，最低 55%。",
+            "coreBytes": 4745376,
+            "why": "全國核心改為 gzip 壓縮包，約 4.75 MB，而且首次包完成後會自動接著下載，中斷後可續傳。完成比例是依這個體積與流程寫下的假設。",
+            "firstPackDistance": "只有首次包時，防空、避難收容、AED 只用本縣市點位。雲林縣與金門縣的本縣防空點是空的。其他地圖圖層要等全國核心。",
+        },
         "elderlyShare": round(sum(p["age"] == "65+" for p in personas) / len(personas), 4),
         "unmatchedHome": unmatched_home,
         "allocation": allocation,
@@ -792,7 +840,7 @@ def main():
     (prefix / "long-items.json").write_text(json.dumps(long_items, ensure_ascii=False, indent=2), encoding="utf-8")
 
     with (prefix / "personas.csv").open("w", encoding="utf-8", newline="") as f:
-        fields = ["id", "county", "town", "village", "villcode", "lon", "lat", "age", "mobility", "phone", "downloaded", "language", "kids", "pets", "housing", "setting", "scenarios"]
+        fields = ["id", "county", "town", "village", "villcode", "lon", "lat", "age", "mobility", "phone", "downloaded", "core", "pack", "language", "kids", "pets", "housing", "setting", "scenarios"]
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         for persona in personas:

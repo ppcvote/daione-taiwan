@@ -1,0 +1,29 @@
+MIT License
+
+Copyright (c) 2026 DaiOne contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+這份 MIT 授權只涵蓋本庫自行撰寫的程式與文件。
+
+官方開放資料不改用 MIT。資料仍依各來源的「政府資料開放授權條款－第1版」使用，並保留來源機關、資料集名稱與網址。見 LICENSE-DATA.md。
+
+官方手冊 PDF 與摘錄不在這份 MIT 授權範圍內。授權狀態見 LICENSE-DATA.md。公開前若要改採 Apache-2.0，只替換程式授權，資料與手冊條款維持分開。

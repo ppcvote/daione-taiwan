@@ -774,6 +774,8 @@ def main() -> None:
     manifest = refresh_manifest(retrieved, supply, water, gas, sources, gaps)
     if ASSETS.exists():
         shutil.copytree(OUT, ASSETS, dirs_exist_ok=True)
+    from packs import build_packs
+    build_packs()
     print(json.dumps({
         "supply": len(supply),
         "supplyWithPoint": sum(1 for rec in supply if rec.get("lon") is not None),

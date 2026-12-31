@@ -304,6 +304,8 @@ main.map-main {
 }
 .map-toolbar button.primary { background: var(--accent); color: var(--accent-ink); }
 .locate-main { min-width: 7.2rem; font-weight: 700; }
+.county-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
+.county-grid button { min-height: 48px; font-size: 1.05rem; }
 .map-gap {
   position: absolute;
   top: 108px;

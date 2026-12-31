@@ -316,6 +316,8 @@ def main() -> None:
     })
     if ASSETS.exists():
         shutil.copytree(OUT, ASSETS, dirs_exist_ok=True)
+    from packs import build_packs
+    build_packs()
     print(json.dumps({
         "stations": len(stations),
         "stationsWithPoint": sum(1 for rec in stations if rec.get("lon") is not None),

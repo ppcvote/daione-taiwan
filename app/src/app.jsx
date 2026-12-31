@@ -7,6 +7,8 @@ import { TYPE_FILTERS, buildIndex, makeDocs, searchIndex, searchNote } from "./s
 import { buildCountyPayload, packToBundle, shareJson, verifyPack, wrapPack } from "./share.js";
 import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
+import { bundleHasCore, constrainedNetwork, firstPackPaths, loadLogical, optionalPackPath } from "./download.js";
+import { t } from "./i18n.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
 import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
@@ -14,11 +16,11 @@ import { EmptyArt, Icon, IslandMark, RidgeArt, Wordmark } from "./icons.jsx";
 import { clusterImage, ensureMarkerImages } from "./markers.js";
 
 const TABS = [
-  ["map", "地圖", "map"],
-  ["search", "搜尋", "search"],
-  ["guide", "指引", "guide"],
-  ["kit", "避難包", "kit"],
-  ["more", "更多", "more"],
+  ["map", t("tab.map"), "map"],
+  ["search", t("tab.search"), "search"],
+  ["guide", t("tab.guide"), "guide"],
+  ["kit", t("tab.kit"), "kit"],
+  ["more", t("tab.more"), "more"],
 ];
 
 const LAYERS = [
@@ -250,6 +252,13 @@ export function App() {
   const [manifest, setManifest] = useState(null);
   const [data, setData] = useState(null);
   const [progress, setProgress] = useState(null);
+  const [packCounty, setPackCounty] = useState(localStorage.getItem("offline-prep-county") || "");
+  const [needCounty, setNeedCounty] = useState(false);
+  const [tierState, setTierState] = useState({ first: false, core: false });
+  const [awaitDownload, setAwaitDownload] = useState(false);
+  const [bootChecked, setBootChecked] = useState(false);
+  const autoStarted = useRef(false);
+  const downloadLock = useRef(false);
   const [error, setError] = useState("");
   const [mapError, setMapError] = useState("");
   const [installEvent, setInstallEvent] = useState(null);
@@ -444,6 +453,12 @@ export function App() {
         setData(mapBundle);
         setReady(true);
         localStorage.setItem("offline-prep-has-data", "1");
+        if (!restBundle) restBundle = await restPromise;
+        if (bundleHasCore({ ...mapBundle, ...(restBundle || {}) })) {
+          setTierState({ first: true, core: true });
+        } else {
+          setTierState({ first: true, core: false });
+        }
         performance.mark("offline-prep-ready");
         await new Promise((resolve) => requestAnimationFrame(() => resolve()));
         const expandedMap = expandBundle({ ...mapBundle });
@@ -480,13 +495,46 @@ export function App() {
       detectDataRoot().then((root) => { dataRootRef.current = root; }).catch(() => {});
       detectHandbookRoot().then(setHandbookRoot).catch(() => {});
       refreshEstimate();
-    })().catch((err) => setError(String(err)));
+      const savedTier = await idbGet("download-state");
+      if (savedTier?.coreDone) setTierState({ first: true, core: true });
+      setBootChecked(true);
+    })().catch((err) => {
+      setError(String(err));
+      setBootChecked(true);
+    });
     return () => workerRef.current?.terminate();
   }, []);
 
   useEffect(() => {
     if (tab === "ready" || tab === "more") refreshEstimate().catch(() => {});
   }, [tab, ready]);
+
+  useEffect(() => {
+    if (!bootChecked || autoStarted.current) return undefined;
+    let cancelled = false;
+    (async () => {
+      const saved = await idbGet("download-state");
+      if (cancelled) return;
+      if (ready && (saved?.coreDone || tierState.core)) return;
+      if (ready && saved?.firstDone && !saved?.coreDone) {
+        autoStarted.current = true;
+        downloadAll({ county: saved.county, fallback: saved.fallback, resumeCore: true });
+        return;
+      }
+      if (ready) return;
+      if (constrainedNetwork() && !saved?.firstDone) {
+        setAwaitDownload(true);
+        return;
+      }
+      autoStarted.current = true;
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      if (cancelled) return;
+      const remembered = saved?.county || localStorage.getItem("offline-prep-county") || "";
+      if (remembered || saved?.fallback) downloadAll({ county: remembered, fallback: !!saved?.fallback });
+      else downloadAll();
+    })().catch((err) => setError(String(err)));
+    return () => { cancelled = true; };
+  }, [bootChecked, ready, tierState.core]);
 
   useEffect(() => {
     pickModeRef.current = pickMode;
@@ -524,12 +572,16 @@ export function App() {
     setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
   }
 
-  async function downloadAll() {
+  async function downloadAll(choice = {}) {
+    if (downloadLock.current) return;
+    downloadLock.current = true;
     setError("");
     setUpdateDiff("");
     const before = dataRef.current?.manifest || manifest;
-    setProgress({ done: 0, total: DATA_FILES.length, label: "讀取清單" });
+    const started = performance.now();
+    setProgress({ done: 0, total: 1, label: "讀取清單", tier: choice.resumeCore ? "core" : "first" });
     try {
+      await requestPersist();
       const cache = await caches.open("offline-prep-data");
       const dataRoot = await detectDataRoot();
       const handbookRoot = await detectHandbookRoot();
@@ -541,21 +593,74 @@ export function App() {
       const man = JSON.parse(new TextDecoder().decode(manifestBuf));
       await cache.put(dataRoot + "manifest.json", new Response(manifestBuf, { headers: { "Content-Type": "application/json" } }));
       const loaded = { manifest: man };
-      let done = 1;
-      for (const file of DATA_FILES) {
-        if (file === "manifest.json") continue;
-        setProgress({ done, total: DATA_FILES.length, label: file });
-        const res = await fetchDataFile(dataRoot, file);
-        if (!res.ok) throw new Error("下載失敗：" + file);
-        const buf = await res.arrayBuffer();
-        const expected = (man.files || []).find((f) => f.path === file);
-        if (expected) {
-          const hex = await sha256Hex(buf);
-          if (hex !== expected.sha256) throw new Error("雜湊不符：" + file);
+      let county = choice.county || packCounty || manualCounty || localStorage.getItem("offline-prep-county") || "";
+      let fallback = !!choice.fallback;
+      if (choice.resumeCore && (county || fallback)) {
+        // First pack is already on this phone. Continue with the nationwide core.
+      } else if (!county && !fallback && man.tiers?.first?.boundary) {
+        setProgress({ done: 0, total: 1, label: "縣市界", tier: "first" });
+        loaded["boundary-county.geojson"] = await loadLogical(dataRoot, man.tiers.first.boundary, man, cache);
+        const located = await new Promise((resolve) => {
+          if (!navigator.geolocation) {
+            resolve(null);
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve(pos),
+            () => resolve(null),
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+          );
+        });
+        if (located) {
+          county = countyAt(loaded["boundary-county.geojson"], located.coords.longitude, located.coords.latitude) || "";
+          if (county) {
+            setManualCounty(county);
+            setPackCounty(county);
+            localStorage.setItem("offline-prep-county", county);
+            setHere({ lat: located.coords.latitude, lon: located.coords.longitude, label: county });
+          }
         }
-        await cache.put(dataRoot + file, new Response(buf, { headers: { "Content-Type": res.headers.get("Content-Type") || "application/json" } }));
-        const text = new TextDecoder().decode(buf);
-        loaded[file] = JSON.parse(text);
+        if (!county) {
+          setNeedCounty(true);
+          setProgress(null);
+          await idbSet("download-state", { county: "", fallback: false, firstDone: false, coreDone: false });
+          return;
+        }
+      }
+      if (county) {
+        setPackCounty(county);
+        localStorage.setItem("offline-prep-county", county);
+      }
+      let done = 0;
+      if (!choice.resumeCore) {
+        const firstPaths = firstPackPaths(man, county, fallback || !county);
+        for (const path of firstPaths) {
+          const entry = (man.packFiles || []).find((item) => item.path === path);
+          if (!entry) throw new Error("資料清單缺少首次包：" + path);
+          setProgress({ done, total: firstPaths.length, label: entry.logical || path, tier: "first" });
+          loaded[entry.logical] = await loadLogical(dataRoot, path, man, cache);
+          done += 1;
+        }
+        await saveSplitBundle(loaded);
+        await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
+        localStorage.setItem("offline-prep-has-data", "1");
+        localStorage.setItem("offline-prep-first-ms", String(Math.round(performance.now() - started)));
+        await idbSet("download-state", { county, fallback, firstDone: true, coreDone: false });
+        setNeedCounty(false);
+        setTierState({ first: true, core: false });
+      } else {
+        const existingMap = (await idbGet("bundle-map")) || {};
+        const existingRest = (await idbGet("bundle-rest")) || {};
+        Object.assign(loaded, existingMap, existingRest, { manifest: man });
+      }
+
+      const corePaths = man.tiers?.core?.files || [];
+      done = 0;
+      for (const path of corePaths) {
+        const entry = (man.packFiles || []).find((item) => item.path === path);
+        if (!entry) throw new Error("資料清單缺少核心包：" + path);
+        setProgress({ done, total: corePaths.length, label: entry.logical || path, tier: "core" });
+        loaded[entry.logical] = await loadLogical(dataRoot, path, man, cache);
         done += 1;
       }
       for (const book of man.handbooks || []) {
@@ -584,11 +689,15 @@ export function App() {
       await saveSplitBundle(loaded);
       await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
       localStorage.setItem("offline-prep-has-data", "1");
+      await idbSet("download-state", { county, fallback, firstDone: true, coreDone: true });
+      setTierState({ first: true, core: true });
       await refreshEstimate();
       setProgress(null);
     } catch (err) {
       setProgress(null);
       setError(err.message || String(err));
+    } finally {
+      downloadLock.current = false;
     }
   }
 
@@ -986,21 +1095,25 @@ export function App() {
     if (meta?.maxzoom) map.setMaxZoom(Math.max(16, meta.maxzoom + 1));
   }
 
+  async function loadOptionalLayer(logical, failMessage) {
+    const cache = await caches.open("offline-prep-data");
+    const dataRoot = dataRootRef.current || await detectDataRoot();
+    const man = manifest || dataRef.current?.manifest;
+    const packPath = optionalPackPath(man, logical);
+    if (packPath) return loadLogical(dataRoot, packPath, man, cache);
+    const res = await fetchDataFile(dataRoot, logical);
+    if (!res.ok) throw new Error(failMessage);
+    const buf = await res.arrayBuffer();
+    const expected = (man?.files || []).find((f) => f.path === logical);
+    if (expected && (await sha256Hex(buf)) !== expected.sha256) throw new Error(failMessage + "雜湊不符");
+    await cache.put(dataRoot + logical, new Response(buf));
+    return JSON.parse(new TextDecoder().decode(buf));
+  }
+
   async function downloadGas() {
     setError("");
     try {
-      const cache = await caches.open("offline-prep-data");
-      const dataRoot = dataRootRef.current || await detectDataRoot();
-      const res = await fetchDataFile(dataRoot, "gas.json");
-      if (!res.ok) throw new Error("無法下載中油加油站資料");
-      const buf = await res.arrayBuffer();
-      const expected = (manifest?.files || []).find((f) => f.path === "gas.json");
-      if (expected) {
-        const hex = await sha256Hex(buf);
-        if (hex !== expected.sha256) throw new Error("中油加油站資料雜湊不符");
-      }
-      await cache.put(dataRoot + "gas.json", new Response(buf, { headers: { "Content-Type": "application/json" } }));
-      const parsed = JSON.parse(new TextDecoder().decode(buf));
+      const parsed = await loadOptionalLayer("gas.json", "無法下載中油加油站資料");
       const next = expandBundle({ ...(dataRef.current || data || {}), "gas.json": parsed });
       dataRef.current = next;
       setData(next);
@@ -1016,18 +1129,7 @@ export function App() {
   async function downloadFlood650() {
     setError("");
     try {
-      const cache = await caches.open("offline-prep-data");
-      const dataRoot = dataRootRef.current || await detectDataRoot();
-      const res = await fetchDataFile(dataRoot, "flood-24h650.geojson");
-      if (!res.ok) throw new Error("無法下載淹水 650 毫米圖層");
-      const buf = await res.arrayBuffer();
-      const expected = (manifest?.files || []).find((f) => f.path === "flood-24h650.geojson");
-      if (expected) {
-        const hex = await sha256Hex(buf);
-        if (hex !== expected.sha256) throw new Error("淹水 650 毫米圖層雜湊不符");
-      }
-      await cache.put(dataRoot + "flood-24h650.geojson", new Response(buf, { headers: { "Content-Type": "application/geo+json" } }));
-      const geo = JSON.parse(new TextDecoder().decode(buf));
+      const geo = await loadOptionalLayer("flood-24h650.geojson", "無法下載淹水 650 毫米圖層");
       const next = { ...(dataRef.current || data || {}), "flood-24h650.geojson": geo };
       dataRef.current = next;
       setData(next);
@@ -1042,18 +1144,7 @@ export function App() {
   async function downloadFaults() {
     setError("");
     try {
-      const cache = await caches.open("offline-prep-data");
-      const dataRoot = dataRootRef.current || await detectDataRoot();
-      const res = await fetchDataFile(dataRoot, "fault-zones.geojson");
-      if (!res.ok) throw new Error("無法下載斷層敏感區圖層");
-      const buf = await res.arrayBuffer();
-      const expected = (manifest?.files || []).find((f) => f.path === "fault-zones.geojson");
-      if (expected) {
-        const hex = await sha256Hex(buf);
-        if (hex !== expected.sha256) throw new Error("斷層敏感區圖層雜湊不符");
-      }
-      await cache.put(dataRoot + "fault-zones.geojson", new Response(buf, { headers: { "Content-Type": "application/geo+json" } }));
-      const geo = JSON.parse(new TextDecoder().decode(buf));
+      const geo = await loadOptionalLayer("fault-zones.geojson", "無法下載斷層敏感區圖層");
       const next = { ...(dataRef.current || data || {}), "fault-zones.geojson": geo };
       dataRef.current = next;
       setData(next);
@@ -1290,16 +1381,16 @@ export function App() {
         </div>
       </header>
       <div class={"banner" + (mapMode || tab === "home" ? " compact" : "")} role="note">
-        本服務供防災準備參考，不能取代官方警報與指示。遇緊急狀況請依警報聲、國家級警報與現場引導行動。
+        {t("banner")}
         {stale ? " 資料可能過時，請以現場標示與官方公告為準。" : ""}
       </div>
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
         {mapError && tab === "map" ? <p class="card" role="alert">{mapError}</p> : null}
-        {!ready && !bootMap ? (
+        {!ready && !bootMap && tab !== "guide" && tab !== "kit" ? (
           <DownloadPanel
             progress={progress}
-            onDownload={downloadAll}
+            onDownload={() => { setAwaitDownload(false); autoStarted.current = true; downloadAll(); }}
             onImport={importShareFile}
             persistState={persistState}
             installEvent={installEvent}
@@ -1309,7 +1400,17 @@ export function App() {
             onEasy={() => setEasyMode(true)}
             onGuide={() => { location.hash = "#/guide"; }}
             onKit={() => { location.hash = "#/kit"; }}
+            awaitDownload={awaitDownload}
+            needCounty={needCounty}
+            onCounty={(county) => { setNeedCounty(false); setPackCounty(county); localStorage.setItem("offline-prep-county", county); autoStarted.current = true; downloadAll({ county }); }}
+            onFallback={() => { setNeedCounty(false); autoStarted.current = true; downloadAll({ fallback: true }); }}
           />
+        ) : null}
+        {(ready || tab === "guide" || tab === "kit") && progress ? (
+          <p class="card" role="status">正在下載{progress.tier === "core" ? t("download.core") : t("download.first")}：{progress.label}（{progress.done}/{progress.total}）</p>
+        ) : null}
+        {!ready && (tab === "guide" || tab === "kit") ? (
+          <p class="card" role="status">{t("download.notice")}</p>
         ) : null}
 
         {bootMap ? (
@@ -1519,7 +1620,9 @@ export function App() {
             estimate={estimate}
             county={hereCounty || manualCounty}
             updateDiff={updateDiff}
-            onUpdate={downloadAll}
+            onUpdate={() => downloadAll({ county: packCounty || manualCounty, fallback: !(packCounty || manualCounty) })}
+            tierState={tierState}
+            optionalReady={!!(data?.["fault-zones.geojson"] || data?.["gas.json"] || data?.["flood-24h650.geojson"])}
             onPrint={printAreaSheet}
             onPersist={requestPersist}
             progress={progress}
@@ -1685,7 +1788,7 @@ export function App() {
             persistState={persistState}
             estimate={estimate}
             installEvent={installEvent}
-            onDownload={downloadAll}
+            onDownload={() => downloadAll({ county: packCounty || manualCounty, fallback: !(packCounty || manualCounty) })}
             onDownloadFaults={downloadFaults}
             faultReady={!!data?.["fault-zones.geojson"]}
             onDownloadGas={downloadGas}
@@ -1724,20 +1827,35 @@ export function App() {
   );
 }
 
-function DownloadPanel({ progress, onDownload, onImport, persistState, installEvent, estimate, shareStatus, easyMode, onEasy, onGuide, onKit }) {
+const COUNTY_CHOICES = ["臺北市", "新北市", "桃園市", "臺中市", "臺南市", "高雄市", "基隆市", "新竹市", "嘉義市", "新竹縣", "苗栗縣", "彰化縣", "南投縣", "雲林縣", "嘉義縣", "屏東縣", "宜蘭縣", "花蓮縣", "臺東縣", "澎湖縣", "金門縣", "連江縣"];
+
+function DownloadPanel({ progress, onDownload, onImport, persistState, installEvent, estimate, shareStatus, easyMode, onEasy, onGuide, onKit, awaitDownload, needCounty, onCounty, onFallback }) {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   return (
     <section class="card stack">
-      <h2>下載離線資料</h2>
-      <p>地圖和搜尋要先下載。指引、警報說明和避難包清單現在就能看。</p>
+      <h2>{t("download.title")}</h2>
+      <p>{t("download.notice")}</p>
+      {awaitDownload ? <p>{t("download.ask")}</p> : null}
+      {needCounty ? (
+        <div class="stack">
+          <p>{t("download.county")}</p>
+          <div class="county-grid">
+            {COUNTY_CHOICES.map((county) => (
+              <button key={county} onClick={() => onCounty(county)}>{county}</button>
+            ))}
+          </div>
+          <button onClick={onFallback}>{t("download.fallback")}</button>
+        </div>
+      ) : null}
       <div class="row">
-        <button onClick={onGuide}>先看指引</button>
-        <button onClick={onKit}>先看避難包</button>
-        {!easyMode ? <button onClick={onEasy}>改用簡易顯示</button> : null}
+        <button onClick={onGuide}>{t("download.guide")}</button>
+        <button onClick={onKit}>{t("download.kit")}</button>
+        {!easyMode ? <button onClick={onEasy}>{t("download.easy")}</button> : null}
       </div>
       <p class="muted">儲存狀態：{persistState}</p>
       {estimate ? <p class="muted">{estimate}</p> : null}
-      <button class="primary" onClick={onDownload} disabled={!!progress}>下載全部離線資料</button>
+      {awaitDownload || needCounty ? null : <button class="primary" onClick={onDownload} disabled={!!progress}>{progress ? "下載中" : t("download.start")}</button>}
+      {awaitDownload ? <button class="primary" onClick={onDownload}>{t("download.start")}</button> : null}
       <label class="btn">
         匯入縣市包或家庭緊急卡
         <input type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
@@ -1747,7 +1865,7 @@ function DownloadPanel({ progress, onDownload, onImport, persistState, installEv
       {progress ? (
         <div>
           <div class="progress" aria-hidden="true"><span style={{ width: `${(progress.done / progress.total) * 100}%` }} /></div>
-          <p>正在下載 {progress.label}（{progress.done}/{progress.total}）</p>
+          <p>正在下載{progress.tier === "core" ? t("download.core") : t("download.first")}：{progress.label}（{progress.done}/{progress.total}）</p>
         </div>
       ) : null}
       {installEvent ? <button onClick={() => installEvent.prompt()}>安裝到手機</button> : null}
@@ -2037,14 +2155,14 @@ function HomeScreen({ manifest, ready, kit, family, persistState, onNear, onSear
         <RidgeArt />
       </article>
       <div class="home-actions">
-        <button class="primary" onClick={onNear}>附近避難</button>
-        <button onClick={onEasy}>改用簡易顯示</button>
+        <button class="primary" onClick={onNear}>{t("home.near")}</button>
+        <button onClick={onEasy}>{t("home.easy")}</button>
       </div>
       <div class="tile-grid">
-        <button class="tile" onClick={onSearch}><Icon name="search" /><strong>搜尋地點</strong><span class="muted">巷弄、名稱、地址</span></button>
-        <button class="tile" onClick={onGuide}><Icon name="guide" /><strong>官方指引</strong><span class="muted">步驟都附出處</span></button>
-        <button class="tile" onClick={onKit}><Icon name="kit" /><strong>避難包</strong><span class="muted">已完成 {progress.pct}%</span></button>
-        <button class="tile" onClick={onReady}><Icon name="home" /><strong>離線準備</strong><span class="muted">確認資料還在</span></button>
+        <button class="tile" onClick={onSearch}><Icon name="search" /><strong>{t("home.search")}</strong><span class="muted">{t("home.searchHint")}</span></button>
+        <button class="tile" onClick={onGuide}><Icon name="guide" /><strong>{t("home.guide")}</strong><span class="muted">{t("home.guideHint")}</span></button>
+        <button class="tile" onClick={onKit}><Icon name="kit" /><strong>{t("home.kit")}</strong><span class="muted">已完成 {progress.pct}%</span></button>
+        <button class="tile" onClick={onReady}><Icon name="home" /><strong>{t("home.ready")}</strong><span class="muted">{t("home.readyHint")}</span></button>
       </div>
     </section>
   );
@@ -2078,7 +2196,7 @@ function MapSheet({ snap, onSnap, children }) {
   );
 }
 
-function ReadyPanel({ ready, manifest, family, persistState, estimate, county, updateDiff, onUpdate, onPrint, onPersist, progress }) {
+function ReadyPanel({ ready, manifest, family, persistState, estimate, county, updateDiff, onUpdate, onPrint, onPersist, progress, tierState, optionalReady }) {
   const [checks, setChecks] = useState(null);
   useEffect(() => {
     let cancel = false;
@@ -2097,7 +2215,9 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
       const familyOk = Object.values(family || {}).some((value) => String(value || "").trim());
       if (!cancel) {
         setChecks({
-          core: !!ready && !!manifest?.version,
+          first: !!ready && !!manifest?.version,
+          core: !!tierState?.core,
+          optional: !!optionalReady,
           basemap: !!baseHit,
           handbook: handbookOk,
           family: familyOk,
@@ -2106,10 +2226,12 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
       }
     })().catch(() => {});
     return () => { cancel = true; };
-  }, [ready, manifest, family, persistState, county]);
+  }, [ready, manifest, family, persistState, county, tierState, optionalReady]);
   const updated = localStorage.getItem("offline-prep-updated-at") || manifest?.generatedAt || "尚未下載";
   const rows = [
-    ["core", "核心資料"],
+    ["first", t("ready.first")],
+    ["core", t("ready.core")],
+    ["optional", t("ready.optional")],
     ["basemap", county ? `本縣市底圖（${county}）` : "本縣市底圖"],
     ["handbook", "手冊"],
     ["family", "家庭卡"],
@@ -2117,7 +2239,7 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
   ];
   return (
     <section class="card stack">
-      <h2>離線準備</h2>
+      <h2>{t("ready.title")}</h2>
       <ul class="ready-list">
         {rows.map(([key, label]) => (
           <li key={key}>{checks?.[key] ? "✓" : "–"} {label}</li>
@@ -2155,6 +2277,8 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
     const savedFamily = keepFamily ? await idbGet("family") : null;
     await idbClear();
     localStorage.removeItem("offline-prep-has-data");
+    localStorage.removeItem("offline-prep-county");
+    localStorage.removeItem("offline-prep-first-ms");
     if (savedFamily) await idbSet("family", savedFamily);
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));

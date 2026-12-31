@@ -1,0 +1,137 @@
+id,kind,title,chars,served,class,source,page
+card-outage#1,quick-step,停電,13,287,有效,全民國防應變手冊,31
+card-outage#2,quick-step,停電,22,287,有效,全民國防應變手冊,31
+card-outage#3,quick-step,停電,14,287,有效,全民國防應變手冊,31
+card-outage#4,quick-step,停電,14,287,有效,全民國防應變手冊,31
+card-outage#5,quick-step,停電,23,287,有效,全民國防應變手冊,31
+card-outage#6,quick-step,停電,27,0,無效/冗餘,全民國防應變手冊,31
+card-comms#1,quick-step,通訊中斷,36,239,有效,全民國防應變手冊,35
+card-comms#2,quick-step,通訊中斷,46,0,無效/冗餘,全民國防應變手冊,35
+card-comms#3,quick-step,通訊中斷,61,175,有效,當危機來臨時：臺灣全民安全指引,23
+card-comms#4,quick-step,通訊中斷,108,239,有效,全民國防應變手冊,17
+card-airraid#1,quick-step,空襲警報,28,397,有效,全民國防應變手冊,28
+card-airraid#2,quick-step,空襲警報,93,788,有效,全民國防應變手冊,28
+card-airraid#3,quick-step,空襲警報,65,788,有效,全民國防應變手冊,28
+card-airraid#4,quick-step,空襲警報,68,397,有效,全民國防應變手冊,29
+card-airraid#5,quick-step,空襲警報,40,397,有效,全民國防應變手冊,12
+card-quake#1,quick-step,地震,37,259,有效,當危機來臨時：臺灣全民安全指引,19
+card-quake#2,quick-step,地震,44,259,有效,當危機來臨時：臺灣全民安全指引,19
+card-quake#3,quick-step,地震,23,259,有效,內政部消防署,行政公告 113-05-06
+card-quake#4,quick-step,地震,31,259,有效,臺灣全民安全指引,災害應對
+card-typhoon#1,quick-step,颱風與淹水,53,243,有效,當危機來臨時：臺灣全民安全指引,19
+card-typhoon#2,quick-step,颱風與淹水,26,243,有效,內政部消防署,颱風篇
+card-typhoon#3,quick-step,颱風與淹水,31,243,有效,內政部消防署,颱風篇
+card-typhoon#4,quick-step,颱風與淹水,33,243,有效,內政部消防署,即時新聞澄清 114-09-24
+card-typhoon#5,quick-step,颱風與淹水,41,243,有效,經濟部水利署,資料集 25766
+card-supply#1,quick-step,封鎖與物資短缺,36,0,無效/冗餘,全民國防應變手冊,24
+card-supply#2,quick-step,封鎖與物資短缺,55,148,有效,全民國防應變手冊,9
+card-supply#3,quick-step,封鎖與物資短缺,72,148,有效,全民國防應變手冊,33
+card-supply#4,quick-step,封鎖與物資短缺,63,243,有效,全民國防應變手冊,33
+card-supply#5,quick-step,封鎖與物資短缺,41,0,無效/冗餘,當危機來臨時：臺灣全民安全指引,24
+card-supply#note,quick-note,封鎖與物資短缺,58,0,無效/冗餘,,
+card-rumor#1,quick-step,假訊息辨識,33,140,有效,全民國防應變手冊,18
+card-rumor#2,quick-step,假訊息辨識,86,140,有效,全民國防應變手冊,18
+card-rumor#3,quick-step,假訊息辨識,36,140,有效,全民國防應變手冊,19
+card-rumor#4,quick-step,假訊息辨識,57,140,有效,全民國防應變手冊,16
+card-nuclear#1,quick-step,核子事故,30,22,有效,全民國防應變手冊,40
+card-nuclear#2,quick-step,核子事故,36,22,有效,全民國防應變手冊,40
+card-nuclear#3,quick-step,核子事故,44,22,有效,全民國防應變手冊,41
+card-nuclear#4,quick-step,核子事故,32,22,有效,全民國防應變手冊,41
+card-nuclear#note,quick-note,核子事故,31,0,無效/冗餘,,
+alert-signals#note,alert-note,防空警報怎麼分辨,89,0,無效/冗餘,,
+alert-signals#1,alert-section,防空警報怎麼分辨／空襲警報響起時,28,0,無效/冗餘,全民國防應變手冊,28
+alert-signals#2,alert-section,防空警報怎麼分辨／防空警報聲,38,397,有效,臺灣全民安全指引,災害應對
+alert-signals#3,alert-section,防空警報怎麼分辨／緊急警報,56,397,有效,全民國防應變手冊,11
+alert-signals#4,alert-section,防空警報怎麼分辨／何時發布緊急警報,46,0,無效/冗餘,高雄市政府警察局民防管制中心,宣導事項
+alert-signals#5,alert-section,防空警報怎麼分辨／解除警報,58,397,有效,全民國防應變手冊,11
+alert-signals#6,alert-section,防空警報怎麼分辨／防空警報解除聲,34,0,無效/冗餘,臺灣全民安全指引,災害應對
+alert-signals#7,alert-section,防空警報怎麼分辨／空襲狀況解除,31,0,無效/冗餘,高雄市政府警察局民防管制中心,宣導事項
+alert-signals#8,alert-section,防空警報怎麼分辨／演習時的信號,56,0,無效/冗餘,防空演習實施辦法,第 9 條
+alert-signals#9,alert-section,防空警報怎麼分辨／試放警報,36,0,無效/冗餘,高雄市政府警察局民防管制中心,宣導事項
+alert-cbs#note,alert-note,國家級警報與災防告警,35,0,無效/冗餘,,
+alert-cbs#1,alert-section,國家級警報與災防告警／什麼是災防告警細胞廣播,86,0,無效/冗餘,國家災害防救科技中心,常見問題
+alert-cbs#2,alert-section,國家級警報與災防告警／國家級警報,39,0,無效/冗餘,國家災害防救科技中心,常見問題
+alert-cbs#3,alert-section,國家級警報與災防告警／緊急警報（細胞廣播）,43,0,無效/冗餘,國家災害防救科技中心,常見問題
+alert-cbs#4,alert-section,國家級警報與災防告警／警訊通知與測試訊息,94,0,無效/冗餘,國家災害防救科技中心,常見問題
+alert-cbs#5,alert-section,國家級警報與災防告警／為什麼不會因網路塞車而延遲,48,0,無效/冗餘,國家災害防救科技中心,常見問題
+guide-disclaimer#1,guide-section,使用前請先讀／本服務的範圍,27,0,無效/冗餘,全民國防應變手冊,5
+guide-disclaimer#2,guide-section,使用前請先讀／不能取代官方警報,28,0,無效/冗餘,全民國防應變手冊,28
+guide-disclaimer#2#note,guide-note,使用前請先讀,48,0,無效/冗餘,,
+guide-kit#1,guide-section,緊急避難包與家庭物資／個人緊急避難包,84,148,有效,全民國防應變手冊,8
+guide-kit#2,guide-section,緊急避難包與家庭物資／家庭必備物資,88,148,有效,全民國防應變手冊,9
+guide-kit#3,guide-section,緊急避難包與家庭物資／檢查頻率,33,0,無效/冗餘,全民國防應變手冊,9
+guide-alerts#1,guide-section,警報怎麼聽／防空緊急警報,56,397,有效,全民國防應變手冊,11
+guide-alerts#2,guide-section,警報怎麼聽／防空解除警報,58,397,有效,全民國防應變手冊,11
+guide-alerts#3,guide-section,警報怎麼聽／海嘯警報,117,0,有效,當危機來臨時：臺灣全民安全指引,08
+guide-alerts#4,guide-section,警報怎麼聽／收到警報訊息時,78,0,無效/冗餘,當危機來臨時：臺灣全民安全指引,08
+guide-airraid#1,guide-section,聽到防空警報時／室內,93,788,有效,全民國防應變手冊,28
+guide-airraid#2,guide-section,聽到防空警報時／室外與車上,183,397,有效,全民國防應變手冊,28
+guide-airraid#3,guide-section,聽到防空警報時／避難姿勢,68,397,有效,全民國防應變手冊,29
+guide-airraid#4,guide-section,聽到防空警報時／防空避難處所可能尚未開放,40,397,有效,全民國防應變手冊,12
+guide-info#1,guide-section,假訊息與正確消息／不要相信投降謠言,43,140,有效,全民國防應變手冊,18
+guide-info#2,guide-section,假訊息與正確消息／3 不 1 要,107,140,有效,全民國防應變手冊,18
+guide-info#3,guide-section,假訊息與正確消息／通訊中斷時,61,315,有效,當危機來臨時：臺灣全民安全指引,20
+guide-outage#1,guide-section,停水與停電／停水,115,210,有效,全民國防應變手冊,30
+guide-outage#2,guide-section,停水與停電／停電時,86,287,有效,全民國防應變手冊,31
+guide-outage#3,guide-section,停水與停電／復電後,27,0,無效/冗餘,全民國防應變手冊,31
+guide-comms#1,guide-section,通訊中斷與廣播頻率／手機求救,77,239,有效,全民國防應變手冊,35
+guide-comms#2,guide-section,通訊中斷與廣播頻率／漢聲廣播電臺調頻,98,239,有效,全民國防應變手冊,17
+guide-comms#3,guide-section,通訊中斷與廣播頻率／警察廣播電臺,72,239,有效,全民國防應變手冊,17
+guide-firstaid#1,guide-section,急救速查／僅供參考,49,183,有效,全民國防應變手冊,36
+guide-firstaid#1#note,guide-note,急救速查,30,0,無效/冗餘,,
+guide-firstaid#2,guide-section,急救速查／出血,62,0,有效,全民國防應變手冊,36
+guide-firstaid#3,guide-section,急救速查／大量出血,78,0,有效,當危機來臨時：臺灣全民安全指引,13
+guide-firstaid#4,guide-section,急救速查／燒燙傷,56,0,有效,全民國防應變手冊,36
+guide-firstaid#5,guide-section,急救速查／無意識與 CPR、AED,103,0,有效,當危機來臨時：臺灣全民安全指引,13
+guide-phones#1,guide-section,緊急電話／專線,45,239,有效,全民國防應變手冊,44
+guide-phones#2,guide-section,緊急電話／專線可能中斷,59,0,無效/冗餘,當危機來臨時：臺灣全民安全指引,29
+guide-family#1,guide-section,家庭緊急會合／事先約定,96,0,無效/冗餘,全民國防應變手冊,10
+guide-compound#1,guide-section,災害避難與坡地、水災／戰爭引發的災害,64,0,無效/冗餘,全民國防應變手冊,43
+guide-compound#2,guide-section,災害避難與坡地、水災／地圖圖層說明,56,243,有效,經濟部水利署淹水潛勢圖資料集說明,資料集 25766
+guide-compound#2#note,guide-note,災害避難與坡地、水災,45,0,無效/冗餘,,
+guide-ration#1,guide-section,民生必需品配售／配售的意義,43,0,無效/冗餘,民生必需品短缺時期配給配售辦法,第 2 條
+guide-ration#2,guide-section,民生必需品配售／配售品項,86,148,有效,民生必需品短缺時期配給配售辦法,第 2 條
+guide-ration#3,guide-section,民生必需品配售／如何配購,62,243,有效,民生必需品短缺時期配給配售辦法,第 10 條
+guide-ration#4,guide-section,民生必需品配售／實施時機,32,0,無效/冗餘,民生必需品短缺時期配給配售辦法,第 10 條
+kit-bag,kit-item,背包,2,0,有效,全民國防應變手冊,8
+kit-food,kit-item,個人所需適量飲食 ( 水、食物【如罐頭或易保存食物】),27,148,有效,全民國防應變手冊,8
+kit-warm,kit-item,保暖用品 ( 如睡袋、毛毯或禦寒衣物 ),20,0,有效,全民國防應變手冊,8
+kit-light,kit-item,手電筒 ( 含電池 ),11,0,有效,全民國防應變手冊,8
+kit-ids,kit-item,重要證件影本 ( 身分證、戶口名簿、健保卡 ),23,0,有效,全民國防應變手冊,8
+kit-meds,kit-item,個人醫療用品 ( 慢性病用藥、急救用藥、處方箋影本 ),27,0,有效,全民國防應變手冊,8
+kit-gloves,kit-item,粗棉手套,4,0,有效,全民國防應變手冊,8
+kit-whistle,kit-item,哨子,2,0,有效,全民國防應變手冊,8
+kit-tools,kit-item,簡易求生工具 ( 如小刀、開罐器、鋼製杯碗等 ),24,0,有效,全民國防應變手冊,8
+kit-phone,kit-item,行動電話,4,0,有效,全民國防應變手冊,8
+kit-radio,kit-item,收音機 ( 含電池 ),11,0,有效,全民國防應變手冊,8
+kit-clean,kit-item,清潔用品 ( 衛生紙、濕紙巾、毛巾 ),19,0,有效,全民國防應變手冊,9
+kit-cash,kit-item,小面額現金零錢,7,0,有效,全民國防應變手冊,9
+kit-power,kit-item,行動電源 ( 充飽電 ),12,0,有效,全民國防應變手冊,9
+kit-rain,kit-item,輕便雨衣,4,0,有效,全民國防應變手冊,9
+kit-baby,kit-item,嬰幼兒尿布、奶粉、奶瓶等,12,0,有效,全民國防應變手冊,9
+kit-period,kit-item,成人或女性生理用品,9,0,有效,全民國防應變手冊,9
+kit-keys,kit-item,備份鑰匙,4,0,有效,全民國防應變手冊,9
+kit-pet,kit-item,寵物乾糧,4,0,有效,全民國防應變手冊,9
+kit-home-food,kit-item,3 日份以上的食物及飲水,12,148,有效,全民國防應變手冊,9
+kit-home-power,kit-item,小型、手搖式發電機、備用電源或太陽能充電板,21,0,有效,全民國防應變手冊,9
+kit-home-aid,kit-item,急救箱（含常用藥品）,10,0,有效,全民國防應變手冊,9
+ui-banner,ui,ui-banner,47,4760,有效,,
+ui-download,ui,ui-download,53,0,有效,,
+ui-home,ui,ui-home,11,0,有效,,
+ui-guide-intro,ui,ui-guide-intro,17,0,無效/冗餘,,
+ui-place-source,ui,ui-place-source,5,0,無效/冗餘,,
+ui-place-geocode,ui,ui-place-geocode,16,0,無效/冗餘,,
+ui-easy,ui,ui-easy,4,1183,有效,,
+ui-offline,ui,ui-offline,4,0,有效,,
+field-name,place-field,地點名稱,4,3716,有效,,
+field-address,place-field,地址,2,2856,有效,,
+field-distance,place-field,距離與方向,5,3621,有效,,
+field-capacity,place-field,容量,2,259,有效,,
+field-phone,place-field,電話,2,183,有效,,
+field-hazards,place-field,適用災害,4,243,有效,,
+field-grade,place-field,緊急醫療能力,6,366,有效,,
+field-floor,place-field,樓層,2,782,有效,,
+field-geocode-note,place-field,門牌比對長註,6,0,無效/冗餘,,
+field-coord-note,place-field,座標改正說明,6,0,無效/冗餘,,
+field-source-footer,place-field,每筆來源頁尾,6,0,無效/冗餘,,
+field-hours,place-field,營業或簡介欄,6,0,無效/冗餘,,
