@@ -16,7 +16,7 @@ async function loadIndex(urls) {
       const res = await fetch(url);
       if (!res.ok) continue;
       const buf = await res.arrayBuffer();
-      const json = url.endsWith(".gz") ? await gunzip(buf) : new TextDecoder().decode(buf);
+      const json = url.endsWith(".gz") || url.endsWith(".pgz") ? await gunzip(buf) : new TextDecoder().decode(buf);
       mini = loadSerializedIndex(json);
       return true;
     } catch {

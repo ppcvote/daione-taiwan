@@ -148,15 +148,15 @@ copyOut(join(dataDir, "search/prefix-map.json"), "prefix-map.json");
 
 const guideList = guides();
 const coreDocs = makeDocs(bundle, guideList);
-const corePath = join(dataDir, "search/core.json.gz");
+const corePath = join(dataDir, "search/core.json.pgz");
 const coreInfo = writeIndex(corePath, coreDocs);
-copyOut(corePath, "core.json.gz");
+copyOut(corePath, "core.json.pgz");
 
 const counties = [...new Set(LAYERS.flatMap((key) => (bundle[key + ".json"]?.records || []).map((rec) => rec.county).filter(Boolean)))];
 const countyInfo = [];
 for (const county of counties) {
   const docs = makeDocs(countyBundle(bundle, county), guideList);
-  const name = `county-${county}.json.gz`;
+  const name = `county-${county}.json.pgz`;
   const path = join(dataDir, "search", name);
   countyInfo.push({ county, ...writeIndex(path, docs) });
   copyOut(path, name);

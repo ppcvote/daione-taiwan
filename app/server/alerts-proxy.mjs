@@ -25,9 +25,17 @@ function allowedCap(url) {
 }
 
 async function fetchText(url) {
-  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json, application/xml, text/xml" } });
-  if (!res.ok) throw new Error("upstream");
-  return res.text();
+  let last = new Error("upstream");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json, application/xml, text/xml" } });
+      if (!res.ok) throw new Error("upstream");
+      return await res.text();
+    } catch (err) {
+      last = err;
+    }
+  }
+  throw last;
 }
 
 async function mapPool(items, limit, worker) {
@@ -107,9 +115,15 @@ function dropSuperseded(alerts) {
 
 export async function alertsPayload() {
   if (cache.body && Date.now() - cache.at < TTL_MS) return cache.body;
-  const body = await buildPayload();
-  cache = { at: Date.now(), body };
-  return body;
+  try {
+    const body = await buildPayload();
+    cache = { at: Date.now(), body };
+    return body;
+  } catch (err) {
+    // A refresh failure keeps the last official payload. The first failure still surfaces.
+    if (cache.body) return cache.body;
+    throw err;
+  }
 }
 
 export async function handleAlertsRequest(req, res) {

@@ -425,8 +425,8 @@ export function App() {
 
   function searchIndexUrls(county) {
     const roots = [...new Set([dataRootRef.current, "/data/", "/__cursor/assets/data/"].filter(Boolean))];
-    const files = ["search/core.json.gz"];
-    if (county) files.push(`search/county-${county}.json.gz`);
+    const files = ["search/core.json.pgz"];
+    if (county) files.push(`search/county-${county}.json.pgz`);
     return files.flatMap((file) => roots.map((root) => root + file));
   }
 
@@ -564,9 +564,11 @@ export function App() {
   useEffect(() => {
     if (!bootChecked) return;
     if (tab === "guide" && !handbookRoot) detectHandbookRoot().then(setHandbookRoot).catch(() => {});
+    const county = packCounty || manualCounty || localStorage.getItem("offline-prep-county") || "";
+    if (tab === "home" && !county) setNeedCounty(true);
     if (!["map", "near", "search", "go", "place"].includes(tab)) return;
     ensurePlaceData().catch((err) => setError(err.message || String(err)));
-  }, [bootChecked, tab, online]);
+  }, [bootChecked, tab, online, packCounty, manualCounty]);
 
   useEffect(() => {
     if (tab !== "mesh" || MeshScreen) return;
