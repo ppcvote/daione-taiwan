@@ -6,6 +6,7 @@ export const REVIEW_UNREVIEWED = "未審閱";
 export const CARD_REVIEW = {
   "card-outage": { status: "unreviewed" },
   "card-comms": { status: "unreviewed" },
+  "card-radio": { status: "unreviewed" },
   "card-airraid": { status: "unreviewed" },
   "card-quake": { status: "unreviewed" },
   "card-typhoon": { status: "unreviewed" },
@@ -21,6 +22,7 @@ export const CARD_REVIEW = {
   info: { status: "unreviewed" },
   outage: { status: "unreviewed" },
   comms: { status: "unreviewed" },
+  radio: { status: "unreviewed" },
   firstaid: { status: "unreviewed" },
   phones: { status: "unreviewed" },
   family: { status: "unreviewed" },

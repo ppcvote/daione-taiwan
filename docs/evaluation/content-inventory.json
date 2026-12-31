@@ -206,6 +206,110 @@
       ]
     },
     {
+      "id": "radio",
+      "title": "停電或斷網時聽收音機",
+      "group": "情境",
+      "sections": [
+        {
+          "heading": "停電時聽廣播",
+          "quote": "收聽電池式收音機播報，瞭解災情及電力搶修情形。",
+          "source": "全民國防應變手冊",
+          "page": "31",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "note": "手冊寫的是電池式收音機。避難包清單也列了「收音機 ( 含電池 )」。能收 AM 與 FM 的收音機，在停電、手機沒訊號時仍可能收到廣播。若收音機能用手搖發電，電池用完時比較不容易中斷。"
+        },
+        {
+          "heading": "電視或網路中斷時",
+          "quote": "若廣播電視系統遭受破壞，以致無法收看電視節目時，建議民眾使用收音機，以收聽國防事務相關資訊。",
+          "source": "全民國防應變手冊",
+          "page": "35",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418"
+        },
+        {
+          "heading": "廣播也中斷時",
+          "quote": "若網路或通訊中斷，可透過廣播獲得資訊。若在危機來臨時，廣播系統遭受破壞無法使用，請改至附近派出所、村里辦公室獲取正確資訊。",
+          "source": "當危機來臨時：臺灣全民安全指引",
+          "page": "23",
+          "url": "https://aode.mnd.gov.tw/DownloadHandler.ashx?unitId=418&contentId=1801&uploadId=11986"
+        },
+        {
+          "heading": "漢聲廣播電臺調頻",
+          "quote": "北部地區 106.5 中部地區 104.5 嘉南地區 101.3 高屏地區 107.3 宜蘭地區 106.5 花蓮地區 104.5 臺東地區 105.3 關山地區 105.3 金門地區 107.3",
+          "source": "漢聲廣播電臺",
+          "page": "頻率資訊",
+          "url": "https://audio.voh.com.tw/tw/AboutUs/ugC_Company.aspx?CompanyID=5"
+        },
+        {
+          "heading": "漢聲廣播電臺調幅",
+          "quote": "臺北 684/1116 桃園 693/936 臺中 1287 雲林 1377 臺南 693 高屏 1332/1251 宜蘭 1116 花蓮 1359/792 澎湖 1269/846",
+          "source": "漢聲廣播電臺",
+          "page": "頻率資訊",
+          "url": "https://audio.voh.com.tw/tw/AboutUs/ugC_Company.aspx?CompanyID=5"
+        },
+        {
+          "heading": "漢聲廣播電臺目前維護說明",
+          "quote": "FM106.5MHz、AM1116 因設備調整，影響北部地區收聽品質，建議聽眾可收聽頻道AM684kHz或採網路線上收聽。AM693kHz因設備調整，影響南部地區收聽品質，建議聽眾可收聽頻道FM101.3MHz、AM1332kHz或採網路線上收聽。AM1269kHz因設備調整，建議聽眾可收聽頻道AM846kHz或可改採網路線上收聽。",
+          "source": "漢聲廣播電臺",
+          "page": "首頁運行狀況，2026-12-31",
+          "url": "https://www.voh.com.tw/tw/home/",
+          "note": "這是電臺首頁當日的維護說明。停電或斷網時，網路線上收聽可能不可用，請改試同一則說明裡列出的其他頻率。"
+        },
+        {
+          "heading": "全民國防應變手冊所載漢聲頻率",
+          "quote": "調頻 (FM) 頻率：北部地區 106.5 高屏地區 107.3 臺東地區 105.3 中部地區 104.5 宜蘭地區 106.5 關山地區 105.3 南部地區 101.3 花蓮地區 104.5 金門地區 107.3。調幅 (AM) 頻率：臺北 684/1116 桃園 693/936 臺中 1287 雲林 1377 臺南 693 高屏 1332/1251 宜蘭 1116 花蓮 1359/792 澎湖 1269/846。",
+          "source": "全民國防應變手冊",
+          "page": "17",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418"
+        },
+        {
+          "heading": "警察廣播電臺全國網",
+          "quote": "基隆、新北、臺北、桃園、雲林、嘉義、臺南、高雄、屏東、宜蘭地區 FM104.9。新竹、苗栗、臺中、彰化、南投、雲林地區 FM105.1。花蓮、臺東地區 FM101.3。花蓮舞鶴地區 FM106.5。",
+          "source": "內政部警政署警察廣播電臺",
+          "page": "廣播地圖",
+          "url": "https://www.pbs.npa.gov.tw/ch/app/artwebsite/view?id=1564&module=artwebsite&serno=0678e94a-6d82-4ef5-902c-c48e4934d5f6"
+        },
+        {
+          "heading": "警察廣播電臺地區臺",
+          "quote": "臺北分臺、花蓮分臺、臺東分臺 FM94.3。臺中分臺 FM94.5。高雄分臺 FM93.1。宜蘭分臺 FM101.3。新竹分臺 FM94.9（114年11月起試播）。臺南分臺 FM94.7（114年11月起試播）。新竹分臺 AM1512。臺南分臺 AM1314。",
+          "source": "內政部警政署警察廣播電臺",
+          "page": "廣播地圖",
+          "url": "https://www.pbs.npa.gov.tw/ch/app/artwebsite/view?id=1564&module=artwebsite&serno=0678e94a-6d82-4ef5-902c-c48e4934d5f6"
+        },
+        {
+          "heading": "全民國防應變手冊所載警察廣播電臺頻率",
+          "quote": "FM 全國治安交通網：臺北、桃園、嘉義、雲林、臺南、高雄、宜蘭地區 FM104.9。新竹、苗栗、臺中、彰化、南投地區 FM105.1。花蓮、臺東地區 FM101.3。舞鶴地區 FM106.5。FM 地區治安交通臺：臺北分臺、花蓮分臺、臺東分臺 FM94.3。臺中分臺 FM94.5。高雄分臺 FM93.1。宜蘭分臺 FM101.3。AM 地區治安交通臺：新竹分臺 AM1512。臺南分臺 AM1314。",
+          "source": "全民國防應變手冊",
+          "page": "17",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "note": "手冊第 17 頁與警廣官網廣播地圖的地區寫法不完全相同。兩邊都列出，收聽時以你當地收得到的頻率為準。"
+        },
+        {
+          "heading": "中央廣播電臺冬季短波",
+          "quote": "因應冬季頻率調整，本臺自2026年10月25日上午9時(台灣時間)起，至2027年3月28日上午9時止實施冬季頻率。晨間華語節目播出時間調整如下：頻率：6075kHz、6105kHz、9900kHz。",
+          "source": "中央廣播電臺",
+          "page": "節目頁公告",
+          "url": "https://www.rti.org.tw/programview?uid=4",
+          "note": "這些是短波頻率，一般只收 AM、FM 的收音機收不到。短波頻率會隨季節調整，過了公告期間請改看央廣當期公告。"
+        },
+        {
+          "heading": "中央廣播電臺中波異動",
+          "quote": "調整期間：10/14起 播出時段：臺灣時間 21:00 – 22:00 異動事項：頻率 1557 kHz 暫停播出，改至短波 6075 kHz 播出。",
+          "source": "中央廣播電臺",
+          "page": "節目頁公告",
+          "url": "https://www.rti.org.tw/programview?uid=4",
+          "note": "這則公告只說明該時段的異動，不是一份完整的國內收聽頻率表。其他央廣頻率這次沒有從固定頻率表核到，所以不另列。"
+        },
+        {
+          "heading": "公共電視",
+          "quote": "公視無線數位高畫質電視頻道編號分別為：CH5-公視、CH6-臺語台、CH7-Taiwan Plus、CH12-公視3台及CH13-客家台、CH14-原民台。",
+          "source": "公共電視",
+          "page": "如何收看",
+          "url": "https://info.pts.org.tw/%E5%B9%B4%E5%A0%B1%E5%8F%8A%E8%A8%8A%E6%81%AF%E5%B0%88%E5%8D%80/%E5%A6%82%E4%BD%95%E6%94%B6%E7%9C%8B",
+          "note": "公共電視官方「如何收看」頁列出的是電視頻道。這次沒有在公共電視官方頁核到可照抄的調頻或調幅頻率，所以不列收音機頻率。停電時電視也可能無法收看。"
+        }
+      ]
+    },
+    {
       "id": "firstaid",
       "title": "急救速查",
       "group": "急救",
@@ -507,6 +611,11 @@
           "label": "查看避難收容處所",
           "action": "near",
           "layer": "shelters"
+        },
+        {
+          "label": "看收音機怎麼聽",
+          "action": "guide",
+          "layer": "card-radio"
         }
       ],
       "steps": [
@@ -562,6 +671,11 @@
           "label": "打開警報與廣播說明",
           "action": "guide",
           "layer": "alerts"
+        },
+        {
+          "label": "看收音機怎麼聽",
+          "action": "guide",
+          "layer": "card-radio"
         }
       ],
       "steps": [
@@ -592,6 +706,49 @@
       ]
     },
     {
+      "id": "card-radio",
+      "title": "停電或斷網時聽收音機",
+      "scenario": "停電、斷網、空襲",
+      "note": "頻率以各電臺官方頁為準。收不到時，改聽鄰近可收到的頻率，或到派出所、村里辦公室問正確消息。",
+      "links": [
+        {
+          "label": "看各地頻率",
+          "action": "guide",
+          "layer": "radio"
+        },
+        {
+          "label": "打開避難包清單",
+          "action": "kit"
+        }
+      ],
+      "steps": [
+        {
+          "text": "收聽電池式收音機播報，瞭解災情及電力搶修情形。",
+          "source": "全民國防應變手冊",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "page": "31"
+        },
+        {
+          "text": "若廣播電視系統遭受破壞，以致無法收看電視節目時，建議民眾使用收音機，以收聽國防事務相關資訊。",
+          "source": "全民國防應變手冊",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "page": "35"
+        },
+        {
+          "text": "若網路或通訊中斷，可透過廣播獲得資訊。若在危機來臨時，廣播系統遭受破壞無法使用，請改至附近派出所、村里辦公室獲取正確資訊。",
+          "source": "當危機來臨時：臺灣全民安全指引",
+          "url": "https://aode.mnd.gov.tw/DownloadHandler.ashx?unitId=418&contentId=1801&uploadId=11986",
+          "page": "23"
+        },
+        {
+          "text": "收音機 ( 含電池 )",
+          "source": "全民國防應變手冊",
+          "url": "https://aode.mnd.gov.tw/Unit/Content/1801?unitId=418",
+          "page": "8"
+        }
+      ]
+    },
+    {
       "id": "card-airraid",
       "title": "空襲警報",
       "scenario": "空襲警報",
@@ -605,6 +762,11 @@
           "label": "查看警報說明",
           "action": "guide",
           "layer": "alerts"
+        },
+        {
+          "label": "看收音機怎麼聽",
+          "action": "guide",
+          "layer": "card-radio"
         }
       ],
       "steps": [

@@ -10,6 +10,7 @@ export const SCENARIOS = [
     guideId: "airraid",
     layers: ["airraid", "shelters"],
     need: "shelter",
+    radio: true,
   },
   {
     id: "quake",
@@ -30,6 +31,18 @@ export const SCENARIOS = [
     guideId: "outage",
     layers: ["water"],
     need: "supply",
+    radio: true,
+  },
+  {
+    id: "comms",
+    title: "通訊中斷",
+    hint: "先聽收音機",
+    icon: "guide",
+    cardId: "card-comms",
+    guideId: "comms",
+    layers: [],
+    need: "",
+    radio: true,
   },
   {
     id: "typhoon",

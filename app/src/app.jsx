@@ -7,7 +7,9 @@ import { TYPE_FILTERS, buildIndex, makeDocs, searchIndex, searchNote } from "./s
 import { buildCountyPayload, packToBundle, shareJson, verifyPack, wrapPack } from "./share.js";
 import { countyAt, formatDistance, geometryContains, nearest, recordsNear, recordsToGeoJSON } from "./geo.js";
 import { detectDataRoot, detectHandbookRoot, fetchDataFile, fetchHandbookFile } from "./paths.js";
-import { bundleHasCore, constrainedNetwork, firstPackPaths, loadLogical, optionalPackPath } from "./download.js";
+import { bundleHasCore, corePathForLogical, firstPackBytes, firstPackPaths, formatPackSize, loadLogical, optionalPackPath } from "./download.js";
+import { OFFLINE_BASELINE, countVisit, offlineStatus, shouldOfferCountyPack } from "./online.js";
+import { ShareScreen } from "./share-screen.jsx";
 import { t } from "./i18n.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
 import { basemapSource, loadPmtiles } from "./basemap.js";
@@ -263,10 +265,14 @@ export function App() {
   const [packCounty, setPackCounty] = useState(localStorage.getItem("offline-prep-county") || "");
   const [needCounty, setNeedCounty] = useState(false);
   const [tierState, setTierState] = useState({ first: false, core: false });
-  const [awaitDownload, setAwaitDownload] = useState(false);
   const [bootChecked, setBootChecked] = useState(false);
-  const autoStarted = useRef(false);
+  const [visitCount, setVisitCount] = useState(0);
+  const [nearbyOk, setNearbyOk] = useState(localStorage.getItem("daione-nearby-ok") === "1");
+  const [offerDismissed, setOfferDismissed] = useState(localStorage.getItem("daione-offline-offer") === "1");
+  const [placeBusy, setPlaceBusy] = useState(false);
+  const [MeshScreen, setMeshScreen] = useState(null);
   const downloadLock = useRef(false);
+  const placeLock = useRef(false);
   const [error, setError] = useState("");
   const [mapError, setMapError] = useState("");
   const [installEvent, setInstallEvent] = useState(null);
@@ -510,8 +516,7 @@ export function App() {
           setPersistState(ok ? "已持久保存" : "瀏覽器尚未允許持久保存，請加入主畫面並定期開啟");
         }
       }
-      detectDataRoot().then((root) => { dataRootRef.current = root; }).catch(() => {});
-      detectHandbookRoot().then(setHandbookRoot).catch(() => {});
+      // Data and handbook roots are resolved only when a screen needs those files.
       refreshEstimate();
       const savedTier = await idbGet("download-state");
       if (savedTier?.coreDone) setTierState({ first: true, core: true });
@@ -528,31 +533,24 @@ export function App() {
   }, [tab, ready]);
 
   useEffect(() => {
-    if (!bootChecked || autoStarted.current) return undefined;
-    let cancelled = false;
-    (async () => {
-      const saved = await idbGet("download-state");
-      if (cancelled) return;
-      if (ready && (saved?.coreDone || tierState.core)) return;
-      if (ready && saved?.firstDone && !saved?.coreDone) {
-        autoStarted.current = true;
-        downloadAll({ county: saved.county, fallback: saved.fallback, resumeCore: true });
-        return;
-      }
-      if (ready) return;
-      if (constrainedNetwork() && !saved?.firstDone) {
-        setAwaitDownload(true);
-        return;
-      }
-      autoStarted.current = true;
-      await new Promise((resolve) => setTimeout(resolve, 900));
-      if (cancelled) return;
-      const remembered = saved?.county || localStorage.getItem("offline-prep-county") || "";
-      if (remembered || saved?.fallback) downloadAll({ county: remembered, fallback: !!saved?.fallback });
-      else downloadAll();
-    })().catch((err) => setError(String(err)));
-    return () => { cancelled = true; };
-  }, [bootChecked, ready, tierState.core]);
+    if (!bootChecked) return;
+    const visits = countVisit(localStorage, sessionStorage);
+    setVisitCount(visits);
+    if (!ready) scheduleIndex({});
+    if (visits >= 2 && navigator.onLine) loadManifestOnly().catch(() => {});
+  }, [bootChecked]);
+
+  useEffect(() => {
+    if (!bootChecked) return;
+    if (tab === "guide" && !handbookRoot) detectHandbookRoot().then(setHandbookRoot).catch(() => {});
+    if (!["map", "near", "search", "go", "place"].includes(tab)) return;
+    ensurePlaceData().catch((err) => setError(err.message || String(err)));
+  }, [bootChecked, tab, online]);
+
+  useEffect(() => {
+    if (tab !== "mesh" || MeshScreen) return;
+    import("./mesh-screen.jsx").then((mod) => setMeshScreen(() => mod.MeshScreen)).catch((err) => setError(err.message || String(err)));
+  }, [tab, MeshScreen]);
 
   useEffect(() => {
     pickModeRef.current = pickMode;
@@ -666,6 +664,10 @@ export function App() {
         await idbSet("download-state", { county, fallback, firstDone: true, coreDone: false });
         setNeedCounty(false);
         setTierState({ first: true, core: false });
+        if (choice.firstOnly) {
+          setProgress(null);
+          return;
+        }
       } else {
         const existingMap = (await idbGet("bundle-map")) || {};
         const existingRest = (await idbGet("bundle-rest")) || {};
@@ -719,6 +721,128 @@ export function App() {
     }
   }
 
+  async function loadManifestOnly() {
+    if (manifest?.packFiles) return manifest;
+    const cache = await caches.open("offline-prep-data");
+    const dataRoot = await detectDataRoot();
+    dataRootRef.current = dataRoot;
+    const cached = await cache.match(dataRoot + "manifest.json");
+    let man;
+    if (cached) man = await cached.clone().json();
+    else {
+      const res = await fetchDataFile(dataRoot, "manifest.json");
+      if (!res.ok) throw new Error("無法讀取資料清單");
+      const buf = await res.arrayBuffer();
+      man = JSON.parse(new TextDecoder().decode(buf));
+      await cache.put(dataRoot + "manifest.json", new Response(buf, { headers: { "Content-Type": "application/json" } }));
+    }
+    setManifest(man);
+    return man;
+  }
+
+  async function mergeLoaded(partial) {
+    const mapBundle = { ...((await idbGet("bundle-map")) || {}), ...splitBundle(partial).map };
+    const restBundle = { ...((await idbGet("bundle-rest")) || {}), ...splitBundle(partial).rest };
+    const full = { ...mapBundle, ...restBundle };
+    await saveSplitBundle(full);
+    await hydrateBundle(mapBundle, restBundle);
+    localStorage.setItem("offline-prep-has-data", "1");
+    return full;
+  }
+
+  async function ensureLogical(logical) {
+    if (dataRef.current?.[logical]) return;
+    if (!navigator.onLine) return;
+    const man = await loadManifestOnly();
+    const path = corePathForLogical(man, logical);
+    if (!path) return;
+    const cache = await caches.open("offline-prep-data");
+    const value = await loadLogical(dataRootRef.current, path, man, cache);
+    await mergeLoaded({ manifest: man, [logical]: value });
+  }
+
+  async function ensurePlaceData(choice = {}) {
+    if (placeLock.current || downloadLock.current) return;
+    const countyHint = choice.county || packCounty || manualCounty || localStorage.getItem("offline-prep-county") || "";
+    if (dataRef.current?.["shelters.json"] && dataRef.current?.["airraid.json"]) {
+      if ((tab === "search" || tab === "go") && navigator.onLine) {
+        placeLock.current = true;
+        setPlaceBusy(true);
+        try {
+          for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
+            await ensureLogical(logical);
+          }
+        } finally {
+          placeLock.current = false;
+          setPlaceBusy(false);
+        }
+      }
+      return;
+    }
+    if (!navigator.onLine) {
+      if (!ready) setError("");
+      return;
+    }
+    placeLock.current = true;
+    setPlaceBusy(true);
+    try {
+      const man = await loadManifestOnly();
+      const cache = await caches.open("offline-prep-data");
+      const dataRoot = dataRootRef.current;
+      const loaded = { manifest: man };
+      if (!dataRef.current?.["boundary-county.geojson"] && man.tiers?.first?.boundary) {
+        loaded["boundary-county.geojson"] = await loadLogical(dataRoot, man.tiers.first.boundary, man, cache);
+      }
+      let county = countyHint;
+      const boundary = loaded["boundary-county.geojson"] || dataRef.current?.["boundary-county.geojson"];
+      if (!county && boundary && navigator.geolocation) {
+        const located = await new Promise((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve(pos),
+            () => resolve(null),
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+          );
+        });
+        if (located) {
+          county = countyAt(boundary, located.coords.longitude, located.coords.latitude) || "";
+          if (county) {
+            setManualCounty(county);
+            setHere({ lat: located.coords.latitude, lon: located.coords.longitude, label: county });
+          }
+        }
+      }
+      if (!county && !choice.fallback) {
+        if (Object.keys(loaded).length > 1) await mergeLoaded(loaded);
+        setNeedCounty(true);
+        return;
+      }
+      const paths = firstPackPaths(man, county, !!choice.fallback || !county);
+      for (const path of paths) {
+        const entry = (man.packFiles || []).find((item) => item.path === path);
+        if (!entry) throw new Error("資料清單缺少縣市包：" + path);
+        loaded[entry.logical] = await loadLogical(dataRoot, path, man, cache);
+      }
+      if (county) {
+        setPackCounty(county);
+        localStorage.setItem("offline-prep-county", county);
+      }
+      await mergeLoaded(loaded);
+      await idbSet("download-state", { county, fallback: !!choice.fallback, firstDone: true, coreDone: !!tierState.core });
+      setNeedCounty(false);
+      setTierState((prev) => ({ first: true, core: prev.core }));
+      setNearbyOk(true);
+      localStorage.setItem("daione-nearby-ok", "1");
+      if (tab === "search" && navigator.onLine) {
+        for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json"]) {
+          await ensureLogical(logical);
+        }
+      }
+    } finally {
+      placeLock.current = false;
+      setPlaceBusy(false);
+    }
+  }
+
   const counties = useMemo(() => {
     const feats = data?.["boundary-county.geojson"]?.features || [];
     return feats
@@ -768,7 +892,7 @@ export function App() {
   }
 
   useEffect(() => {
-    const canBootMap = ready || localStorage.getItem("offline-prep-has-data") === "1";
+    const canBootMap = true;
     if (tab !== "map") {
       mapRef.current?.remove();
       mapRef.current = null;
@@ -1297,7 +1421,7 @@ export function App() {
       return;
     }
     location.hash = "#/guide";
-    const target = link.layer === "alerts" ? "alert-signals" : "";
+    const target = link.layer === "alerts" ? "alert-signals" : (link.layer || "");
     if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: "start" }));
   }
 
@@ -1428,7 +1552,12 @@ export function App() {
     }
   }
 
-  const bootMap = tab === "map" && (ready || localStorage.getItem("offline-prep-has-data") === "1");
+  const bootMap = tab === "map";
+  const packReady = tierState.first || ready;
+  const statusText = offlineStatus({ online, packReady });
+  const showOffer = shouldOfferCountyPack({ visits: visitCount, nearbyOk, packReady, dismissed: offerDismissed });
+  const offerCounty = packCounty || manualCounty || hereCounty || "";
+  const offerBytes = manifest && offerCounty ? firstPackBytes(manifest, offerCounty, false) : 0;
   const mapMode = bootMap;
 
   return (
@@ -1439,7 +1568,7 @@ export function App() {
             <h1 class="sr-only">DaiOne</h1>
             <Wordmark />
           </button>
-          <span class="status-chip" role="status">{online ? "連線中" : "離線模式"}{manifest?.version ? ` · 資料 ${manifest.version}` : ""}</span>
+          <span class="status-chip" role="status">{statusText}</span>
         </div>
       </header>
       {mapMode ? null : (
@@ -1448,30 +1577,22 @@ export function App() {
       <main id="main" class={mapMode ? "map-main" : ""}>
         {error ? <p class="card" role="alert">{error}</p> : null}
         {mapError && tab === "map" ? <p class="card" role="alert">{mapError}</p> : null}
-        {!ready && !bootMap && tab !== "guide" && tab !== "kit" && tab !== "home" && tab !== "go" && tab !== "more" && tab !== "place" ? (
-          <DownloadPanel
-            progress={progress}
-            onDownload={() => { setAwaitDownload(false); autoStarted.current = true; downloadAll(); }}
-            onImport={importShareFile}
-            persistState={persistState}
-            installEvent={installEvent}
-            estimate={estimate}
-            shareStatus={shareStatus}
-            easyMode={easyMode}
-            onEasy={() => setEasyMode(true)}
-            onGuide={() => { location.hash = "#/guide"; }}
-            onKit={() => { location.hash = "#/kit"; }}
-            awaitDownload={awaitDownload}
-            needCounty={needCounty}
-            onCounty={(county) => { setNeedCounty(false); setPackCounty(county); localStorage.setItem("offline-prep-county", county); autoStarted.current = true; downloadAll({ county }); }}
-            onFallback={() => { setNeedCounty(false); autoStarted.current = true; downloadAll({ fallback: true }); }}
-          />
-        ) : null}
-        {(ready || tab === "guide" || tab === "kit") && progress ? (
+        {progress ? (
           <p class="card" role="status">正在下載{progress.tier === "core" ? t("download.core") : t("download.first")}：{progress.label}（{progress.done}/{progress.total}）</p>
         ) : null}
-        {!ready && (tab === "guide" || tab === "kit") ? (
-          <p class="card" role="status">{t("download.notice")}</p>
+        {placeBusy ? <p class="card" role="status">正在取得這次查詢需要的地點資料。</p> : null}
+        {!online && !packReady && tab !== "guide" && tab !== "kit" ? (
+          <p class="card" role="status">{OFFLINE_BASELINE}</p>
+        ) : null}
+        {needCounty && (tab === "map" || tab === "near" || tab === "search" || tab === "go" || tab === "more" || tab === "home") ? (
+          <section class="card stack">
+            <p>還不知道你在哪一個縣市。選一個縣市後，只取這個縣市這次需要的地點。</p>
+            <div class="county-grid">
+              {COUNTY_CHOICES.map((county) => (
+                <button key={county} onClick={() => { setNeedCounty(false); setPackCounty(county); setManualCounty(county); localStorage.setItem("offline-prep-county", county); ensurePlaceData({ county }); }}>{county}</button>
+              ))}
+            </div>
+          </section>
         ) : null}
 
         {bootMap ? (
@@ -1528,7 +1649,11 @@ export function App() {
                     <input
                       type="checkbox"
                       checked={!!layerOn[key]}
-                      onChange={(e) => setLayerOn({ ...layerOn, [key]: e.target.checked })}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setLayerOn({ ...layerOn, [key]: on });
+                        if (on && !dataRef.current?.[key + ".json"]) ensureLogical(key + ".json").catch((err) => setError(err.message || String(err)));
+                      }}
                     />
                     <span class="layer-dot" style={{ background: color }} aria-hidden="true"></span>
                     <Icon name={layerIcon(key)} size={18} />
@@ -1548,6 +1673,8 @@ export function App() {
                       checked={!!layerOn[key]}
                       onChange={(e) => {
                         if (key === "flood650" && e.target.checked && !data?.["flood-24h650.geojson"]) downloadFlood650();
+                        const file = { debris: "debris.geojson", landslide: "landslide.geojson", flood350: "flood-24h350.geojson", village: "boundary-village.geojson" }[key];
+                        if (e.target.checked && file && !dataRef.current?.[file]) ensureLogical(file).catch((err) => setError(err.message || String(err)));
                         setLayerOn({ ...layerOn, [key]: e.target.checked });
                       }}
                     />
@@ -1671,25 +1798,23 @@ export function App() {
               onKit={() => { location.hash = "#/kit"; }}
               onGuide={() => { location.hash = "#/guide"; }}
             />
-            {!ready ? (
-              <DownloadPanel
-                progress={progress}
-                onDownload={() => { setAwaitDownload(false); autoStarted.current = true; downloadAll(); }}
-                onImport={importShareFile}
-                persistState={persistState}
-                installEvent={installEvent}
-                estimate={estimate}
-                shareStatus={shareStatus}
-                easyMode={easyMode}
-                onEasy={() => setEasyMode(true)}
-                onGuide={() => { location.hash = "#/guide"; }}
-                onKit={() => { location.hash = "#/kit"; }}
-                awaitDownload={awaitDownload}
-                needCounty={needCounty}
-                onCounty={(county) => { setNeedCounty(false); setPackCounty(county); localStorage.setItem("offline-prep-county", county); autoStarted.current = true; downloadAll({ county }); }}
-                onFallback={() => { setNeedCounty(false); autoStarted.current = true; downloadAll({ fallback: true }); }}
-              />
+            {showOffer ? (
+              <article class="card stack offer-card">
+                <p>{packReady && offerCounty && offerBytes ? `${offerCounty}離線包已留在這支手機（約 ${Math.round(offerBytes / 1024)} KB）。沒網路時也能查附近。` : offerCounty && offerBytes ? `想在沒網路時也能用？下載${offerCounty}離線包（約 ${Math.round(offerBytes / 1024)} KB）` : "想在沒網路時也能用？先選縣市，再下載該縣市離線包。"}</p>
+                {offerCounty && offerBytes ? <p class="muted">實際大小 {formatPackSize(offerBytes)}。</p> : null}
+                {packReady ? null : !offerCounty ? (
+                  <div class="county-grid">
+                    {COUNTY_CHOICES.map((county) => (
+                      <button key={county} onClick={() => { setPackCounty(county); setManualCounty(county); localStorage.setItem("offline-prep-county", county); }}>{county}</button>
+                    ))}
+                  </div>
+                ) : (
+                  <button class="primary" onClick={() => downloadAll({ county: offerCounty, firstOnly: true })}>下載{offerCounty}離線包</button>
+                )}
+                <button onClick={() => { setOfferDismissed(true); localStorage.setItem("daione-offline-offer", "1"); }}>先不用</button>
+              </article>
             ) : null}
+            {!online && !packReady ? <p class="card" role="status">{OFFLINE_BASELINE}</p> : null}
           </>
         ) : null}
 
@@ -1697,6 +1822,7 @@ export function App() {
           <ScenarioScreen
             id={pageId}
             ready={ready}
+            online={online}
             here={here}
             data={data}
             onLocate={locate}
@@ -1742,7 +1868,7 @@ export function App() {
           />
         ) : null}
 
-        {ready && tab === "search" ? (
+        {tab === "search" ? (
           <section>
             <label class="field">
               搜尋地點或指引
@@ -1825,7 +1951,7 @@ export function App() {
           </section>
         ) : null}
 
-        {ready && tab === "near" ? (
+        {tab === "near" ? (
           <section class="stack">
             <div class="row">
               <button class="primary" onClick={locate} disabled={locateBusy}>{locateBusy ? "定位中…" : "一鍵定位"}</button>
@@ -1886,6 +2012,22 @@ export function App() {
           <KitChecklist items={kit} onChange={saveKit} reminders={reminders} />
         ) : null}
 
+        {tab === "share" ? (
+          <ShareScreen
+            ready={ready}
+            county={packCounty || hereCounty || manualCounty}
+            shareStatus={shareStatus}
+            onSharePack={() => exportCountyPack(packCounty || hereCounty || manualCounty)}
+            onShareFamily={exportFamilyPack}
+            onImport={importShareFile}
+            onBack={() => { location.hash = "#/more"; }}
+          />
+        ) : null}
+
+        {tab === "mesh" ? (
+          MeshScreen ? <MeshScreen onBack={() => { location.hash = "#/more"; }} /> : <p class="card" role="status">正在打開實驗功能。</p>
+        ) : null}
+
         {tab === "more" ? (
           <More
             manifest={manifest}
@@ -1896,7 +2038,11 @@ export function App() {
             persistState={persistState}
             estimate={estimate}
             installEvent={installEvent}
-            onDownload={() => downloadAll({ county: packCounty || manualCounty, fallback: !(packCounty || manualCounty) })}
+            onDownloadCounty={() => downloadAll({ county: packCounty || manualCounty || hereCounty, firstOnly: true, fallback: !(packCounty || manualCounty || hereCounty) })}
+            onDownload={() => downloadAll({ county: packCounty || manualCounty || hereCounty, fallback: !(packCounty || manualCounty || hereCounty) })}
+            countyBytes={manifest && (packCounty || manualCounty || hereCounty) ? firstPackBytes(manifest, packCounty || manualCounty || hereCounty, false) : 0}
+            coreBytes={manifest?.totalDataBytes || 0}
+            packReady={tierState.first || ready}
             onDownloadFaults={downloadFaults}
             faultReady={!!data?.["fault-zones.geojson"]}
             onDownloadGas={downloadGas}
@@ -1924,7 +2070,7 @@ export function App() {
       </main>
       <nav class="tabs" aria-label="主要功能">
         {TABS.map(([id, label, icon]) => (
-          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
+          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
             <Icon name={icon} size={20} />
             {label}
           </button>
@@ -2275,7 +2421,7 @@ function HomeScreen({ here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
   );
 }
 
-function ScenarioScreen({ id, ready, here, data, onLocate, onNeed, onOpenPlace }) {
+function ScenarioScreen({ id, ready, online, here, data, onLocate, onNeed, onOpenPlace }) {
   const scenario = scenarioById(id);
   const card = scenarioCard(id);
   const steps = scenarioSteps(id, 5);
@@ -2315,7 +2461,7 @@ function ScenarioScreen({ id, ready, here, data, onLocate, onNeed, onOpenPlace }
       {scenario.layers.length ? (
         <>
           <h3>最近能去哪</h3>
-          {!ready ? <p class="card">地點資料還在下載。步驟現在就能看。</p> : null}
+          {!ready ? <p class="card">{online ? "正在取得附近地點。步驟現在就能看。" : "現在沒有網路，也還沒有離線包。步驟現在就能看。"}</p> : null}
           {ready && !here ? (
             <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />定位找附近</button>
           ) : null}
@@ -2333,6 +2479,15 @@ function ScenarioScreen({ id, ready, here, data, onLocate, onNeed, onOpenPlace }
             打開附近地圖
           </button>
         </>
+      ) : null}
+      {scenario.radio ? (
+        <button class="primary" onClick={() => {
+          location.hash = "#/guide";
+          requestAnimationFrame(() => document.getElementById("card-radio")?.scrollIntoView({ block: "start" }));
+        }}>
+          <Icon name="guide" size={20} />
+          看收音機怎麼聽
+        </button>
       ) : null}
       <button onClick={() => {
         location.hash = "#/guide";
@@ -2458,7 +2613,7 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownload, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus }) {
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
@@ -2517,6 +2672,26 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
       </article>
 
       <article class="card stack no-print">
+        <h2>分享給旁邊的人</h2>
+        <p>沒有網路時，把離線包傳給旁邊的手機。匯入會核對 SHA-256。</p>
+        <button class="primary" onClick={() => { location.hash = "#/share"; }}>打開分享</button>
+      </article>
+
+      <article class="card stack no-print">
+        <h2>離線資料</h2>
+        <p>{packReady ? "已可離線" : "線上模式，尚未離線"}</p>
+        <p class="muted">全國資料和選用圖層可以之後再下載。第一次開啟不會自動下載。</p>
+        <button class="primary" onClick={onDownloadCounty}>{countyBytes ? `下載縣市離線包（約 ${Math.round(countyBytes / 1024)} KB）` : "下載縣市離線包"}</button>
+        <button onClick={onDownload}>{coreBytes ? `下載全國資料（約 ${Math.round(coreBytes / 1024)} KB）` : "下載全國資料"}</button>
+      </article>
+
+      <article class="card stack no-print">
+        <h2>進階</h2>
+        <p>Meshtastic 是實驗功能。需要另外的 LoRa 裝置，而且只在支援網頁藍牙的瀏覽器可用。</p>
+        <button onClick={() => { location.hash = "#/mesh"; }}>打開 Meshtastic 短訊</button>
+      </article>
+
+      <article class="card stack no-print">
         <h2>縣市資料包</h2>
         <p class="muted">只打包所選縣市的地點，方便在網路不穩時用檔案傳到另一支手機。匯入會先核對雜湊。</p>
         <label class="field">
@@ -2548,7 +2723,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         {manifest?.basemap ? (
           <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。</p>
         ) : null}
-        <button class="primary" onClick={onDownload}>更新資料</button>
+        <button onClick={onDownload}>更新全國資料</button>
         {updateDiff ? <p role="status">{updateDiff}</p> : null}
         <button onClick={() => { location.hash = "#/ready"; }}>打開離線準備檢查</button>
         <button onClick={onPrint}>產生並列印附近一頁紙</button>

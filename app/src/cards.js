@@ -14,7 +14,10 @@ export const QUICK_CARDS = [
     id: "card-outage",
     title: "停電",
     scenario: "停電",
-    links: [{ label: "查看避難收容處所", action: "near", layer: "shelters" }],
+    links: [
+      { label: "查看避難收容處所", action: "near", layer: "shelters" },
+      { label: "看收音機怎麼聽", action: "guide", layer: "card-radio" },
+    ],
     steps: [
       { text: "使用手電筒，避免點燃蠟燭。", ...DEFENSE, page: "31" },
       { text: "拔除插座上電器插頭，避免復電時造成電器損壞。", ...DEFENSE, page: "31" },
@@ -31,6 +34,7 @@ export const QUICK_CARDS = [
     links: [
       { label: "查看警察單位", action: "map", layer: "police" },
       { label: "打開警報與廣播說明", action: "guide", layer: "alerts" },
+      { label: "看收音機怎麼聽", action: "guide", layer: "card-radio" },
     ],
     steps: [
       { text: "若手機可收到附近任何行動通信業者基地臺之訊號，可撥打 112 進行求救。", ...DEFENSE, page: "35" },
@@ -40,12 +44,29 @@ export const QUICK_CARDS = [
     ],
   },
   {
+    id: "card-radio",
+    title: "停電或斷網時聽收音機",
+    scenario: "停電、斷網、空襲",
+    note: "頻率以各電臺官方頁為準。收不到時，改聽鄰近可收到的頻率，或到派出所、村里辦公室問正確消息。",
+    links: [
+      { label: "看各地頻率", action: "guide", layer: "radio" },
+      { label: "打開避難包清單", action: "kit" },
+    ],
+    steps: [
+      { text: "收聽電池式收音機播報，瞭解災情及電力搶修情形。", ...DEFENSE, page: "31" },
+      { text: "若廣播電視系統遭受破壞，以致無法收看電視節目時，建議民眾使用收音機，以收聽國防事務相關資訊。", ...DEFENSE, page: "35" },
+      { text: "若網路或通訊中斷，可透過廣播獲得資訊。若在危機來臨時，廣播系統遭受破壞無法使用，請改至附近派出所、村里辦公室獲取正確資訊。", ...CRISIS, page: "23" },
+      { text: "收音機 ( 含電池 )", ...DEFENSE, page: "8" },
+    ],
+  },
+  {
     id: "card-airraid",
     title: "空襲警報",
     scenario: "空襲警報",
     links: [
       { label: "找最近的防空避難", action: "near", layer: "airraid" },
       { label: "查看警報說明", action: "guide", layer: "alerts" },
+      { label: "看收音機怎麼聽", action: "guide", layer: "card-radio" },
     ],
     steps: [
       { text: "空襲警報響起或收到國家級警報簡訊時，請立即採取以下行動。", ...DEFENSE, page: "28" },

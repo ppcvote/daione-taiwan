@@ -55,12 +55,12 @@
   "populationTotal": 23197511,
   "populationMonth": "11511",
   "contentChars": {
-    "有效": 4058,
-    "無效/冗餘": 1576
+    "有效": 4063,
+    "無效/冗餘": 3514
   },
   "contentItems": {
     "有效": 97,
-    "無效/冗餘": 39
+    "無效/冗餘": 63
   },
   "recordEffective": {
     "shelters": {
@@ -184,7 +184,7 @@
     "water-quarantine.json": 24,
     "water.json": 128245
   },
-  "duplicateGroups": 8,
+  "duplicateGroups": 10,
   "walkAssumption": {
     "detour": 1.3,
     "adultMetersPerMinute": 80,

@@ -69,3 +69,18 @@ export function firstPackPaths(manifest, county, fallback) {
 export function bundleHasCore(bundle) {
   return !!(bundle?.["fire.json"] || bundle?.["hospitals.json"] || bundle?.["handbook-pages.json"] || bundle?.["boundary-town.geojson"]);
 }
+
+export function corePathForLogical(manifest, logical) {
+  return (manifest?.tiers?.core?.files || []).find((path) => packEntry(manifest, path)?.logical === logical) || "";
+}
+
+export function firstPackBytes(manifest, county, fallback = false) {
+  return firstPackPaths(manifest, county, fallback).reduce((sum, path) => sum + (packEntry(manifest, path)?.bytes || 0), 0);
+}
+
+export function formatPackSize(bytes) {
+  const n = Number(bytes) || 0;
+  const kb = n / 1024;
+  const kbText = kb >= 100 ? kb.toFixed(0) : kb.toFixed(1);
+  return `${n.toLocaleString("zh-TW")} 位元組（約 ${kbText} KB）`;
+}

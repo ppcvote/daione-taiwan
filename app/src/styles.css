@@ -584,6 +584,12 @@ details summary { min-height: 3.5rem; display: flex; align-items: center; cursor
 .steps li { display: flex; gap: 0.65rem; align-items: flex-start; }
 .steps p { margin: 0; }
 .home-tools { display: grid; gap: 0.55rem; margin-top: 0.8rem; }
+.qr-box { display: grid; gap: 0.5rem; justify-items: center; }
+.qr-svg { width: min(16rem, 100%); background: #fff; padding: 0.5rem; }
+.qr-svg svg { width: 100%; height: auto; display: block; }
+.qr-url { overflow-wrap: anywhere; text-align: center; }
+.share-screen .btn, .share-screen button { width: 100%; }
+.offer-card { margin-top: 0.8rem; }
 @media (max-width: 380px) {
   .map-toolbar button { flex-basis: 100%; }
 }

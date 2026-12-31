@@ -260,13 +260,13 @@ def content_items(bundle):
         })
     ui = [
         ("ui-banner", "本服務供防災準備參考，不能取代官方警報與指示。遇緊急狀況請依警報聲、國家級警報與現場引導行動。"),
-        ("ui-download", "指引、警報說明和避難包清單現在就能看。接著會先下載你所在縣市的防空、避難所和 AED，再下載其餘全國資料。"),
+        ("ui-download", "現在沒有網路，這支手機也還沒有縣市離線包。指引和避難包清單仍可使用。附近地點要等恢復連線，或先下載離線包。"),
         ("ui-home", "別慌，先看最近的避難處"),
         ("ui-guide-intro", "步驟照官方原文，頁碼寫在各段後面。"),
         ("ui-place-source", "來源：機關"),
         ("ui-place-geocode", "沒有可標示的官方座標，只供搜尋。"),
         ("ui-easy", "簡易首頁"),
-        ("ui-offline", "離線模式"),
+        ("ui-offline", "線上模式，尚未離線"),
     ]
     for item_id, text in ui:
         items.append({

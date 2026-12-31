@@ -4,6 +4,7 @@
 
 - [停電](card-outage.md)
 - [通訊中斷](card-comms.md)
+- [停電或斷網時聽收音機](card-radio.md)
 - [空襲警報](card-airraid.md)
 - [地震](card-quake.md)
 - [颱風與淹水](card-typhoon.md)
@@ -19,6 +20,7 @@
 - [假訊息與正確消息](info.md)
 - [停水與停電](outage.md)
 - [通訊中斷與廣播頻率](comms.md)
+- [停電或斷網時聽收音機](radio.md)
 - [急救速查](firstaid.md)
 - [緊急電話](phones.md)
 - [家庭緊急會合](family.md)
