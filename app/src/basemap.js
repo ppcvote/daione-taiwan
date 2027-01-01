@@ -50,3 +50,51 @@ export function basemapSource(key, header) {
     attribution: "內政部國土測繪中心",
   };
 }
+
+export function vectorBasemapSource(key, header) {
+  return {
+    type: "vector",
+    url: `pmtiles://${key}`,
+    minzoom: header.minZoom,
+    maxzoom: header.maxZoom,
+    attribution: "內政部國土測繪中心",
+  };
+}
+
+export function lightBasemapLayers(sourceId) {
+  return [
+    {
+      id: sourceId + "-county",
+      type: "line",
+      source: sourceId,
+      "source-layer": "county",
+      paint: { "line-color": "#6b5344", "line-width": 1.6 },
+    },
+    {
+      id: sourceId + "-town",
+      type: "line",
+      source: sourceId,
+      "source-layer": "town",
+      minzoom: 9,
+      paint: { "line-color": "#8a7362", "line-width": 1 },
+    },
+    {
+      id: sourceId + "-village",
+      type: "line",
+      source: sourceId,
+      "source-layer": "village",
+      minzoom: 12,
+      paint: { "line-color": "#b7a48c", "line-width": 0.7 },
+    },
+    {
+      id: sourceId + "-roads",
+      type: "line",
+      source: sourceId,
+      "source-layer": "roads",
+      paint: {
+        "line-color": "#7a3028",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.6, 10, 1.2, 14, 2.4],
+      },
+    },
+  ];
+}

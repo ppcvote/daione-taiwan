@@ -17,7 +17,10 @@ import { ShareScreen } from "./share-screen.jsx";
 import { t } from "./i18n.js";
 import { CONTENT_LOCALES, contentLocale, coverageReport, extrasFor, officialFor, uiLocale } from "./official-text.js";
 import { defaultKit, expiryReminders, kitProgress, migrateKit } from "./kit.js";
-import { basemapSource, loadPmtiles } from "./basemap.js";
+import { basemapSource, lightBasemapLayers, loadPmtiles, vectorBasemapSource } from "./basemap.js";
+import { WalkScreen } from "./walk-guide.jsx";
+import { CheckinScreen } from "./checkin.jsx";
+import { PosterScreen } from "./poster.jsx";
 import { nearbyForSheet, openPrintSheet, sheetHtml } from "./printsheet.js";
 import { EmptyArt, Icon, Wordmark } from "./icons.jsx";
 import { clusterImage, ensureMarkerImages } from "./markers.js";
@@ -692,7 +695,7 @@ export function App() {
     if (tab === "guide" && !handbookRoot) detectHandbookRoot().then(setHandbookRoot).catch(() => {});
     const county = packCounty || manualCounty || localStorage.getItem("offline-prep-county") || "";
     if (tab === "home" && !county) setNeedCounty(true);
-    if (!["map", "near", "search", "go", "place"].includes(tab)) return;
+    if (!["map", "near", "search", "go", "place", "walk", "poster", "checkin"].includes(tab)) return;
     ensurePlaceData().catch((err) => setError(err.message || String(err)));
     if (tab === "go" && pageId === "typhoon") {
       ensureLogical("flood-24h350.geojson").catch((err) => setError(err.message || String(err)));
@@ -953,8 +956,8 @@ export function App() {
         setPlaceBusy(true);
         try {
           await ensureNearbyCore();
-          if (tab === "search" || tab === "go") {
-            for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
+          if (tab === "search" || tab === "go" || tab === "poster") {
+            for (const logical of ["hospitals.json", "aed.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
               await ensureLogical(logical);
             }
           }
@@ -1019,8 +1022,8 @@ export function App() {
       setNearbyOk(true);
       localStorage.setItem("daione-nearby-ok", "1");
       if (navigator.onLine) await ensureNearbyCore();
-      if ((tab === "search" || tab === "go") && navigator.onLine) {
-        for (const logical of ["hospitals.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
+      if ((tab === "search" || tab === "go" || tab === "poster") && navigator.onLine) {
+        for (const logical of ["hospitals.json", "aed.json", "fire.json", "handbook-pages.json", "water.json", "supply.json", "police.json"]) {
           await ensureLogical(logical);
         }
       }
@@ -1447,6 +1450,10 @@ export function App() {
     if (!info) return;
     const cache = await caches.open("offline-prep-data");
     const root = dataRootRef.current;
+    if (info.light?.path) {
+      const lightHit = await cache.match(root + info.light.path);
+      if (lightHit) await addLightBasemap(map, await lightHit.arrayBuffer(), info.light);
+    }
     const overviewHit = await cache.match(root + info.overview.path);
     if (!overviewHit) return;
     await addBasemapLayer(map, "overview", await overviewHit.arrayBuffer(), info.overview);
@@ -1464,6 +1471,18 @@ export function App() {
     map.addSource(id, basemapSource(id, header));
     const before = map.getLayer("county") ? "county" : undefined;
     map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0.92 } }, before);
+    if (meta?.maxzoom) map.setMaxZoom(Math.max(16, meta.maxzoom + 1));
+  }
+
+  async function addLightBasemap(map, buffer, meta) {
+    const header = await loadPmtiles("light-base", buffer);
+    for (const layer of lightBasemapLayers("light-base")) {
+      if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+    }
+    if (map.getSource("light-base")) map.removeSource("light-base");
+    map.addSource("light-base", vectorBasemapSource("light-base", header));
+    const before = map.getLayer("county") ? "county" : undefined;
+    for (const layer of lightBasemapLayers("light-base")) map.addLayer(layer, before);
     if (meta?.maxzoom) map.setMaxZoom(Math.max(16, meta.maxzoom + 1));
   }
 
@@ -1552,6 +1571,23 @@ export function App() {
         await addBasemapLayer(map, "county-base", countyBuf, pack);
       }
       setBasemapNote(`已保存 ${county} 道路與地名底圖，可離線使用。來源：內政部國土測繪中心，資料集 33384。`);
+    } catch (err) {
+      setBasemapNote(err.message || String(err));
+    }
+  }
+
+  async function downloadLightBasemap() {
+    const light = manifest?.basemap?.light;
+    if (!light?.path) {
+      setBasemapNote("這次資料包沒有全國輕量底圖。");
+      return;
+    }
+    setBasemapNote("正在下載全國輕量底圖…");
+    try {
+      const buffer = await fetchBasemapFile(light.path, light);
+      setBasemapNote("已保存全國輕量底圖。這份只有國道、省道和行政區界，沒有巷弄。詳細道路仍用縣市底圖。");
+      const map = mapRef.current;
+      if (map?.isStyleLoaded()) await addLightBasemap(map, buffer, light);
     } catch (err) {
       setBasemapNote(err.message || String(err));
     }
@@ -1871,7 +1907,12 @@ export function App() {
                 <Icon name="map" size={18} />
                 下載底圖
               </button>
+              <button onClick={downloadLightBasemap}>
+                <Icon name="map" size={18} />
+                下載全國輕量底圖
+              </button>
             </div>
+            {basemapNote ? <p class="card" role="status">{basemapNote}</p> : null}
             <div class="need-chips" role="group" aria-label="地圖上要看什麼">
               {Object.entries(NEED_GROUPS).map(([key, group]) => (
                 <button key={key} type="button" aria-pressed={mapNeed === key} onClick={() => { setMapNeed(key); setSheetOpen(true); setShowFallback(false); setPickMode(false); }}>
@@ -2003,6 +2044,9 @@ export function App() {
                           <span class="muted">{item.address}</span>
                         </button>
                       )) : <p class="muted">這附近還沒有可用的地點資料。</p>}
+                      {needPlaces[0] ? (
+                        <button class="primary" type="button" onClick={() => { setSelected(needPlaces[0]); location.hash = "#/walk/" + needPlaces[0].id; }}>帶我去最近的地點</button>
+                      ) : null}
                       <details>
                         <summary>消防、警察、應變中心</summary>
                         {SECONDARY_PLACES.map(([key, label]) => {
@@ -2098,6 +2142,33 @@ export function App() {
               setSelected(place);
               location.hash = "#/place/" + place.id;
             }}
+          />
+        ) : null}
+
+        {tab === "walk" ? (
+          <WalkScreen
+            place={selected?.id === pageId ? selected : findPlace(data, pageId)}
+            here={here}
+            onBack={() => { location.hash = "#/place/" + pageId; }}
+          />
+        ) : null}
+
+        {tab === "checkin" ? (
+          <CheckinScreen
+            family={family}
+            here={here}
+            data={data}
+            onBack={() => { location.hash = "#/more"; }}
+          />
+        ) : null}
+
+        {tab === "poster" ? (
+          <PosterScreen
+            data={data}
+            here={here}
+            manifest={manifest}
+            onNeedData={(county) => ensurePlaceData({ county })}
+            onBack={() => { location.hash = "#/more"; }}
           />
         ) : null}
 
@@ -2262,6 +2333,9 @@ export function App() {
                 <div>{formatDistance(item.meters)} · 向{item.dirLabel}</div>
                 <div class="muted">{item.address}</div>
                 <PlaceMeta place={{ ...item, type: item.type || nearType }} />
+                {Number.isFinite(item.lat) && Number.isFinite(item.lon) ? (
+                  <button class="primary" type="button" onClick={() => { setSelected({ ...item, type: item.type || nearType }); location.hash = "#/walk/" + item.id; }}>帶我去</button>
+                ) : null}
               </article>
             ))}
           </section>
@@ -2359,7 +2433,7 @@ export function App() {
       </main>
       <nav class="tabs" aria-label="主要功能">
         {TABS.map(([id, label, icon]) => (
-          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready" || tab === "family" || tab === "privacy")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
+          <button key={id} aria-current={tab === id || (id === "home" && (tab === "go" || tab === "guide")) || (id === "map" && (tab === "place" || tab === "walk" || tab === "near" || tab === "search")) || (id === "more" && (tab === "share" || tab === "mesh" || tab === "ready" || tab === "family" || tab === "privacy" || tab === "checkin" || tab === "poster")) ? "page" : undefined} onClick={() => { location.hash = "#/" + id; }}>
             <Icon name={icon} size={20} />
             {t(label, uiLocale(locale))}
           </button>
@@ -3031,6 +3105,9 @@ function PlaceScreen({ place, here, onBack, onCopy, onOpen }) {
         {place.type === "water" ? <p>平時未開設或尚未啟動的站點，不能當成現在已經可以取水。</p> : null}
         {!Number.isFinite(place.lat) || !Number.isFinite(place.lon) ? <p>沒有可標示的官方座標，只供搜尋。</p> : null}
         <div class="place-actions">
+          {Number.isFinite(place.lat) && Number.isFinite(place.lon) ? (
+            <button class="primary" onClick={() => { location.hash = "#/walk/" + place.id; }}>帶我去</button>
+          ) : null}
           <button onClick={() => onCopy(place)}><Icon name="copy" size={18} />複製地址</button>
           {Number.isFinite(place.lat) && Number.isFinite(place.lon) ? (
             <button onClick={() => onOpen(place)}><Icon name="external" size={18} />用其他地圖開啟</button>
@@ -3155,6 +3232,8 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <p>只存在這支手機，不會上傳。請另外寫在紙上，因為手機可能沒電。</p>
         <p class="muted">{family?.members || family?.meet1 ? "已有寫下的內容，可以繼續填。" : "還沒填。可以一步一步寫，也可以跳過。"}</p>
         <button class="primary" onClick={() => { location.hash = "#/family"; }}>打開家庭應變計畫</button>
+        <button onClick={() => { location.hash = "#/checkin"; }}>報平安簡訊</button>
+        <button onClick={() => { location.hash = "#/poster"; }}>印村里海報</button>
         <div class="row no-print">
           <button onClick={onExportFamily}>匯出並分享家庭緊急卡</button>
           <label class="btn">
@@ -3221,7 +3300,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方座標，其餘保留地址供搜尋。</p> : null}
         {manifest?.epz ? <p>核安計畫區村里 {manifest.epz.count || 0} 個，由公告名單套疊村里界產生。</p> : null}
         {manifest?.basemap ? (
-          <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。</p>
+          <p>離線底圖另計：全國概覽約 {(manifest.basemap.overview.bytes / 1048576).toFixed(1)} MB，各縣市約 1–23 MB，需在地圖頁另行下載。{manifest.basemap.light ? ` 全國輕量底圖約 ${(manifest.basemap.light.bytes / 1048576).toFixed(1)} MB，只有國道、省道和行政區界。` : ""}</p>
         ) : null}
         <button onClick={onDownload}>更新全國資料</button>
         {updateDiff ? <p role="status">{updateDiff}</p> : null}
@@ -3292,9 +3371,12 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <h2>來源與授權</h2>
         <p>開放資料依政府資料開放授權條款第 1 版使用，並標示原資料提供機關。手冊 PDF 為官方公開檔，授權待查證，本庫提供原檔與逐字摘錄。</p>
         <p>淹水潛勢僅供防災整備，不得作為土地使用管制依據。</p>
-        {manifest?.basemap ? (
-          <p>離線道路與地名底圖：{manifest.basemap.agency}，{manifest.basemap.title}，資料集 {manifest.basemap.datasetId}，{manifest.basemap.license}。由官方 MBTiles 裁切，未使用 WMTS。</p>
-        ) : null}
+          {manifest?.basemap ? (
+            <>
+              <p>離線道路與地名底圖：{manifest.basemap.agency}，{manifest.basemap.title}，資料集 {manifest.basemap.datasetId}，{manifest.basemap.license}。由官方 MBTiles 裁切，未使用 WMTS。</p>
+              {manifest.basemap.light ? <p>全國輕量底圖：{manifest.basemap.light.agency}，{manifest.basemap.light.title}，資料集 {manifest.basemap.light.datasetId}，{manifest.basemap.light.license}。{manifest.basemap.light.note}</p> : null}
+            </>
+          ) : null}
         {manifest?.supplyGaps?.length ? (
           <div>
             <h3>配售、供水與加油站的資料缺口</h3>

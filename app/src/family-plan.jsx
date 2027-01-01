@@ -118,6 +118,7 @@ export function FamilyPlan({ family, onSave, here, data, onBack, onPickMap }) {
           <p>全民防災 e 點通：https://bear.emic.gov.tw/MY/#/</p>
           <p>災區親友現況查詢：https://portal2.emic.gov.tw/FIS2_Develop/Masses/Home/Login</p>
           <p class="muted">來源：https://www.moi.gov.tw/News_Content.aspx?n=9&amp;s=266809</p>
+          <button type="button" class="primary" onClick={() => { location.hash = "#/checkin"; }}>打開報平安簡訊</button>
         </article>
       ) : null}
 

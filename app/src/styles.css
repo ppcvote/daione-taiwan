@@ -553,6 +553,21 @@ details summary { min-height: 3.5rem; display: flex; align-items: center; cursor
   background: transparent;
   padding: 0;
 }
+.guide-start { min-height: 3.4rem; font-size: 1.25rem; }
+.guide-distance { font-size: 1.6rem; font-weight: 700; }
+.warn-note { background: var(--warn-bg); padding: 0.7rem 0.8rem; border-radius: 12px; }
+.compass-face {
+  width: 12rem;
+  height: 12rem;
+  margin: 0.4rem auto;
+  border: 3px solid var(--wood);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--card);
+}
+.compass-arrow { font-size: 4.2rem; color: var(--brick); line-height: 1; }
+.mini-map { width: min(100%, 16rem); height: auto; display: block; margin: 0 auto; }
 .place-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.45rem 0; }
 .place-actions .btn, .place-actions button { flex: 1 1 8rem; }
 .kit-head { display: flex; gap: 0.8rem; align-items: center; }
