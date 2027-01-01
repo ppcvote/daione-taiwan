@@ -1,5 +1,6 @@
 import { nearest } from "./geo.js";
 import { floodShelters } from "./flood.js";
+import { tsunamiShelters } from "./tsunami.js";
 import { walkMinutes } from "./walk.js";
 
 function layerRecords(scenario, data, key) {
@@ -7,6 +8,11 @@ function layerRecords(scenario, data, key) {
   if (key === "shelters" && scenario?.id === "typhoon") {
     const flood = floodShelters(records);
     if (flood.length) return flood;
+  }
+  if (key === "tsunami-shelters") {
+    const own = data?.["tsunami-shelters.json"]?.records || [];
+    if (own.length) return own;
+    return tsunamiShelters(data?.["shelters.json"]?.records);
   }
   return records;
 }

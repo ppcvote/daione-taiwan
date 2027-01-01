@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "node scripts/build-search-index.mjs && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
-    "test": "node --test src/search.test.mjs src/share.test.mjs src/printsheet.test.mjs src/pack.test.mjs src/download.test.mjs src/walk.test.mjs src/quality.test.mjs src/online.test.mjs src/mesh.test.mjs src/version.test.mjs src/family-plan.test.mjs src/plain.test.mjs src/alerts.test.mjs src/flood.test.mjs src/storage.test.mjs src/places.test.mjs src/official.test.mjs src/proxy.test.mjs src/compass.test.mjs src/checkin.test.mjs src/poster.test.mjs",
+    "test": "node --test src/search.test.mjs src/share.test.mjs src/printsheet.test.mjs src/pack.test.mjs src/download.test.mjs src/walk.test.mjs src/quality.test.mjs src/online.test.mjs src/mesh.test.mjs src/version.test.mjs src/family-plan.test.mjs src/plain.test.mjs src/alerts.test.mjs src/flood.test.mjs src/storage.test.mjs src/places.test.mjs src/official.test.mjs src/proxy.test.mjs src/compass.test.mjs src/checkin.test.mjs src/poster.test.mjs src/tsunami.test.mjs src/nuclear-route.test.mjs",
     "lint:terms": "node ../pipeline/lint_terms.mjs",
     "scan:guides": "node ../pipeline/scan_guides.mjs",
     "export:docs": "node ../pipeline/export_docs.mjs"

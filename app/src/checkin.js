@@ -13,7 +13,11 @@ export function extractPhones(text) {
 }
 
 export function familyPhones(plan) {
-  return extractPhones([plan?.phones, plan?.contacts, plan?.outOfArea].filter(Boolean).join("\n"));
+  const households = Array.isArray(plan?.households) && plan.households.length ? plan.households : [plan];
+  const chosen = plan?.checkinHouseholdId
+    ? households.filter((item) => item.id === plan.checkinHouseholdId)
+    : households;
+  return extractPhones(chosen.map((item) => [item?.phones, item?.contacts, item?.outOfArea].filter(Boolean).join("\n")).join("\n"));
 }
 
 export function checkinMessage({ lat, lon, shelterName } = {}) {

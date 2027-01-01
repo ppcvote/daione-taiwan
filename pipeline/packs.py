@@ -5,7 +5,7 @@ Tiers:
 - first: county boundary, plus one county's air-raid, shelter, and AED points.
   If the county is unknown, the fallback is nationwide air-raid and shelters.
 - core: the rest of the nationwide bundle, in the same compact encoding.
-- optional: fault zones, gas stations, and the 650 mm flood layer.
+- optional: fault zones, gas stations, the 650 mm flood layer, tsunami-applicable shelters, and nuclear route text.
 
 Point layers use columnar JSON and delta-encoded integer coordinates at 1e-6
 degrees, then gzip. Other files are gzip copies of the built JSON or GeoJSON.
@@ -91,7 +91,7 @@ CORE_FILES = [
     "handbook-pages.json",
     "sources.json",
 ]
-OPTIONAL_FILES = ["fault-zones.geojson", "gas.json", "flood-24h650.geojson"]
+OPTIONAL_FILES = ["fault-zones.geojson", "gas.json", "flood-24h650.geojson", "tsunami-shelters.json", "nuclear-routes.json"]
 POINT_KEYS = ["id", "n", "a", "c", "t", "v", "cap", "ph", "hz", "fl", "pl", "hr", "g", "gc", "s", "q", "al"]
 
 
@@ -210,8 +210,8 @@ def build_packs() -> dict:
         src = DATA / name
         dest = PACKS / "optional" / f"{name}.pgz"
         write_gzip(dest, src.read_bytes())
-        entry = file_entry(dest, name, "optional", "col-delta-1e6+gzip" if name.endswith(".json") else "gzip")
-        if name == "gas.json":
+        entry = file_entry(dest, name, "optional", "gzip")
+        if name in {"gas.json", "tsunami-shelters.json"}:
             raw = json.dumps(compact_records(json.loads(src.read_text(encoding="utf-8"))["records"]), ensure_ascii=False, separators=(",", ":")).encode()
             write_gzip(dest, raw)
             entry = file_entry(dest, name, "optional", "col-delta-1e6+gzip")

@@ -1515,7 +1515,7 @@ def main() -> int:
     basemap_info = build_basemap()
 
     files = []
-    optional_names = {"fault-zones.geojson", "gas.json", "flood-24h650.geojson"}
+    optional_names = {"fault-zones.geojson", "gas.json", "flood-24h650.geojson", "tsunami-shelters.json", "nuclear-routes.json"}
     for path in sorted(OUT.glob("*")):
         if path.is_file() and path.name != "manifest.json":
             files.append({
@@ -1622,6 +1622,10 @@ def main() -> int:
 
     log("== hide military shelter names ==")
     apply_filter(refresh_backup=True)
+    from evac_layers import build_evac_layers
+
+    log("== optional tsunami shelters and nuclear route text ==")
+    build_evac_layers()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     log(f"manifest {manifest_path}")
     log(f"total data bytes {manifest['totalDataBytes']}")

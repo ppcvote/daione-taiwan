@@ -23,6 +23,16 @@ export const SCENARIOS = [
     need: "shelter",
   },
   {
+    id: "tsunami",
+    title: "海嘯",
+    hint: "往內陸、高處疏散",
+    icon: "shelter",
+    cardId: "card-tsunami",
+    guideId: "alert-signals",
+    layers: ["tsunami-shelters", "shelters"],
+    need: "shelter",
+  },
+  {
     id: "outage",
     title: "停電或停水",
     hint: "先照明，再找水",

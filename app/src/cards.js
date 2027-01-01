@@ -154,6 +154,17 @@ export const QUICK_CARDS = [
     ],
     note: "集結點與收容處所只列核安會開放資料。是否疏散，以政府指示為準。",
   },
+  {
+    id: "card-tsunami",
+    title: "海嘯",
+    scenario: "海嘯",
+    links: [
+      { label: "查看適用海嘯的避難收容處所", action: "near", layer: "shelters" },
+    ],
+    steps: [
+      { text: "鳴 5 秒、停 5 秒、鳴 5 秒後，立即以語音廣播「海嘯警報，海嘯警報，請所有民眾迅速往高處疏散」2次。（或無語音方式：持續鳴5秒、停5秒）往內陸、高處及遠離海岸邊進行垂直避難為原則，建議高度為3層樓之上。長聲90秒，海嘯警報解除。", source: "當危機來臨時：臺灣全民安全指引", page: "08", url: "https://aode.mnd.gov.tw/DownloadHandler.ashx?unitId=418&contentId=1801&uploadId=11986" },
+    ],
+  },
 ];
 
 export const ALERT_CARDS = [

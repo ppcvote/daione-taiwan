@@ -270,7 +270,7 @@ def refresh_manifest(retrieved: str, stations: list[dict], landmarks: list[dict]
         manifest.setdefault("notes", []).append(note)
 
     files = []
-    optional_names = set(manifest.get("optionalFiles") or ["fault-zones.geojson", "gas.json", "flood-24h650.geojson"])
+    optional_names = set(manifest.get("optionalFiles") or ["fault-zones.geojson", "gas.json", "flood-24h650.geojson", "tsunami-shelters.json", "nuclear-routes.json"])
     for path in sorted(OUT.glob("*")):
         if path.is_file() and path.name != "manifest.json":
             files.append({

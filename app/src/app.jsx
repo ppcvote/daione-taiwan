@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { FamilyPlan } from "./family-plan.jsx";
-import { emptyFamily, familyHasContent, familySummary } from "./family-plan.js";
+import { emptyFamily, familyHasContent, familySummary, normalizeFamily } from "./family-plan.js";
 import { GUIDES } from "./guides.js";
 import { ALERT_CARDS, QUICK_CARDS } from "./cards.js";
 import { idbClear, idbDelete, idbGet, idbSet } from "./db.js";
@@ -26,6 +26,8 @@ import { EmptyArt, Icon, Wordmark } from "./icons.jsx";
 import { clusterImage, ensureMarkerImages } from "./markers.js";
 import { travelLine } from "./walk.js";
 import { floodAt, floodSummary } from "./flood.js";
+import { nearestTsunamiShelters, tsunamiZoneSummary } from "./tsunami.js";
+import { nuclearRouteSummary, routesForVillage, villageAt } from "./nuclear-route.js";
 import { beyondWalking, scenarioPlaces } from "./places.js";
 import { OPEN_KEY, isIos, packWasEvicted, persistExplanation, refreshReminderDue } from "./storage.js";
 import { NEED_GROUPS, SCENARIOS, SECONDARY_PLACES, scenarioById, scenarioCard, scenarioSteps } from "./scenarios.js";
@@ -157,6 +159,7 @@ const LAYERS = [
   ["supply", "配售站", "#9a4a12"],
   ["water", "供水站", "#0b6874"],
   ["gas", "中油加油站", "#8a6230"],
+  ["tsunami-shelters", "適用海嘯的收容處所", "#0e7490"],
 ];
 
 const LAYER_ICON = {
@@ -226,11 +229,35 @@ function splitBundle(bundle) {
   return { map, rest };
 }
 
+const OPTIONAL_KEEP = ["fault-zones.geojson", "gas.json", "flood-24h650.geojson", "tsunami-shelters.json", "nuclear-routes.json"];
+
+let bundleWrite = Promise.resolve();
+function withBundleWrite(task) {
+  const run = bundleWrite.then(task, task);
+  bundleWrite = run.then(() => {}, () => {});
+  return run;
+}
+
 async function saveSplitBundle(bundle) {
-  const { map, rest } = splitBundle(bundle);
-  await idbSet("bundle-map", map);
-  await idbSet("bundle-rest", rest);
-  await idbDelete("bundle");
+  return withBundleWrite(async () => {
+    const previousRest = (await idbGet("bundle-rest")) || {};
+    const { map, rest } = splitBundle(bundle);
+    for (const key of OPTIONAL_KEEP) {
+      if (!rest[key] && previousRest[key]) rest[key] = previousRest[key];
+    }
+    await idbSet("bundle-map", map);
+    await idbSet("bundle-rest", rest);
+    await idbDelete("bundle");
+    return { map, rest };
+  });
+}
+
+async function saveOptionalRest(logical, value) {
+  return withBundleWrite(async () => {
+    const rest = (await idbGet("bundle-rest")) || {};
+    rest[logical] = value;
+    await idbSet("bundle-rest", rest);
+  });
 }
 
 const NEAR_KINDS = [
@@ -268,7 +295,7 @@ function expandRecord(rec, sources) {
 
 function expandBundle(bundle) {
   const sources = bundle["sources.json"] || {};
-  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water", "gas"]) {
+  for (const key of ["shelters", "airraid", "aed", "fire", "police", "eoc", "hospitals", "nuclear-assembly", "nuclear-shelter", "stations", "landmarks", "supply", "water", "gas", "tsunami-shelters"]) {
     const layer = bundle[key + ".json"];
     if (layer?.records) layer.records = layer.records.map((rec) => expandRecord(rec, sources));
   }
@@ -460,6 +487,7 @@ export function App() {
     supply: false,
     water: false,
     gas: false,
+    "tsunami-shelters": false,
     epz: false,
     fault: false,
     debris: false,
@@ -647,7 +675,7 @@ export function App() {
       const savedChecks = await idbGet("checks");
       setKit(migrateKit(savedKit, savedChecks));
       const savedFamily = await idbGet("family");
-      if (savedFamily) setFamily({ ...emptyFamily(), ...savedFamily });
+      if (savedFamily) setFamily(normalizeFamily(savedFamily));
       const cache = await caches.open("offline-prep-data");
       const restored = {};
       for (const clip of ALERT_CARDS.flatMap((card) => card.audio || [])) {
@@ -818,8 +846,8 @@ export function App() {
           loaded[entry.logical] = await loadLogical(dataRoot, path, man, cache);
           done += 1;
         }
-        await saveSplitBundle(loaded);
-        await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
+        const savedFirst = await saveSplitBundle(loaded);
+        await hydrateBundle(savedFirst.map, savedFirst.rest);
         localStorage.setItem("offline-prep-has-data", "1");
         setEvicted(false);
         askPersistAfterSave();
@@ -867,10 +895,16 @@ export function App() {
       if (previousRest["flood-24h650.geojson"] && !loaded["flood-24h650.geojson"]) {
         loaded["flood-24h650.geojson"] = previousRest["flood-24h650.geojson"];
       }
+      if (previousRest["tsunami-shelters.json"] && !loaded["tsunami-shelters.json"]) {
+        loaded["tsunami-shelters.json"] = previousRest["tsunami-shelters.json"];
+      }
+      if (previousRest["nuclear-routes.json"] && !loaded["nuclear-routes.json"]) {
+        loaded["nuclear-routes.json"] = previousRest["nuclear-routes.json"];
+      }
       localStorage.setItem("offline-prep-updated-at", new Date().toISOString());
       setUpdateDiff(describeUpdate(before, man));
-      await saveSplitBundle(loaded);
-      await hydrateBundle(splitBundle(loaded).map, splitBundle(loaded).rest);
+      const savedCore = await saveSplitBundle(loaded);
+      await hydrateBundle(savedCore.map, savedCore.rest);
       localStorage.setItem("offline-prep-has-data", "1");
       setEvicted(false);
       askPersistAfterSave();
@@ -909,8 +943,8 @@ export function App() {
     const mapBundle = { ...((await idbGet("bundle-map")) || {}), ...splitBundle(partial).map };
     const restBundle = { ...((await idbGet("bundle-rest")) || {}), ...splitBundle(partial).rest };
     const full = { ...mapBundle, ...restBundle };
-    await saveSplitBundle(full);
-    await hydrateBundle(mapBundle, restBundle);
+    const saved = await saveSplitBundle(full);
+    await hydrateBundle(saved.map, saved.rest);
     localStorage.setItem("offline-prep-has-data", "1");
     return full;
   }
@@ -1505,12 +1539,10 @@ export function App() {
     setError("");
     try {
       const parsed = await loadOptionalLayer("gas.json", "無法下載中油加油站資料");
+      await saveOptionalRest("gas.json", parsed);
       const next = expandBundle({ ...(dataRef.current || data || {}), "gas.json": parsed });
       dataRef.current = next;
       setData(next);
-      const rest = (await idbGet("bundle-rest")) || {};
-      rest["gas.json"] = parsed;
-      await idbSet("bundle-rest", rest);
       scheduleIndex(next);
     } catch (err) {
       setError(err.message || String(err));
@@ -1521,27 +1553,45 @@ export function App() {
     setError("");
     try {
       const geo = await loadOptionalLayer("flood-24h650.geojson", "無法下載淹水 650 毫米圖層");
+      await saveOptionalRest("flood-24h650.geojson", geo);
       const next = { ...(dataRef.current || data || {}), "flood-24h650.geojson": geo };
       dataRef.current = next;
       setData(next);
-      const rest = (await idbGet("bundle-rest")) || {};
-      rest["flood-24h650.geojson"] = geo;
-      await idbSet("bundle-rest", rest);
     } catch (err) {
       setError(err.message || String(err));
     }
+  }
+
+  async function downloadOptionalJson(logical, failMessage) {
+    setError("");
+    try {
+      const parsed = await loadOptionalLayer(logical, failMessage);
+      await saveOptionalRest(logical, parsed);
+      const next = expandBundle({ ...(dataRef.current || data || {}), [logical]: parsed });
+      dataRef.current = next;
+      setData(next);
+      scheduleIndex(next);
+    } catch (err) {
+      setError(err.message || String(err));
+    }
+  }
+
+  async function downloadTsunamiShelters() {
+    await downloadOptionalJson("tsunami-shelters.json", "無法下載適用海嘯的收容處所");
+  }
+
+  async function downloadNuclearRoutes() {
+    await downloadOptionalJson("nuclear-routes.json", "無法下載核安疏散文字");
   }
 
   async function downloadFaults() {
     setError("");
     try {
       const geo = await loadOptionalLayer("fault-zones.geojson", "無法下載斷層敏感區圖層");
+      await saveOptionalRest("fault-zones.geojson", geo);
       const next = { ...(dataRef.current || data || {}), "fault-zones.geojson": geo };
       dataRef.current = next;
       setData(next);
-      const rest = (await idbGet("bundle-rest")) || {};
-      rest["fault-zones.geojson"] = geo;
-      await idbSet("bundle-rest", rest);
       setLayerOn((prev) => ({ ...prev, fault: true }));
     } catch (err) {
       setError(err.message || String(err));
@@ -1617,6 +1667,9 @@ export function App() {
 
   const needPlaces = useMemo(() => {
     if (!here || !data) return [];
+    if (mapNeed === "aed") {
+      return nearest(data["aed.json"]?.records || [], here.lat, here.lon, 5).map((item) => ({ ...item, type: "aed" }));
+    }
     const group = NEED_GROUPS[mapNeed] || NEED_GROUPS.shelter;
     const rows = [];
     for (const [key] of group.layers) {
@@ -1672,9 +1725,10 @@ export function App() {
     if ((next || []).some((item) => item.checked || item.expiry)) askPersistAfterSave();
   }
   async function saveFamily(next) {
-    setFamily(next);
-    await idbSet("family", next);
-    if (familyHasContent(next)) askPersistAfterSave();
+    const plan = normalizeFamily(next);
+    setFamily(plan);
+    await idbSet("family", plan);
+    if (familyHasContent(plan)) askPersistAfterSave();
   }
 
   function openGuideLink(link) {
@@ -1802,9 +1856,8 @@ export function App() {
         familyNote = "這支手機已有家庭應變計畫，沒有覆蓋。";
       }
       if (!ready) {
-        await saveSplitBundle(bundle);
-        const split = splitBundle(bundle);
-        await hydrateBundle(split.map, split.rest);
+        const savedImport = await saveSplitBundle(bundle);
+        await hydrateBundle(savedImport.map, savedImport.rest);
         localStorage.setItem("offline-prep-has-data", "1");
         setShareStatus(`已匯入 ${pack.payload.county} 縣市包，雜湊相符。這是側載資料，範圍限於該縣市。${familyNote}`);
         return;
@@ -1866,7 +1919,7 @@ export function App() {
         {progress ? (
           <p class="card" role="status">正在下載{progress.tier === "core" ? t("download.core") : t("download.first")}：{progress.label}（{progress.done}/{progress.total}）</p>
         ) : null}
-        {placeBusy ? <p class="card" role="status">{t("place.loading", uiLocale(locale))}</p> : null}
+        {placeBusy && !["go", "checkin", "guide", "kit", "family", "poster", "walk", "place"].includes(tab) ? <p class="card" role="status">{t("place.loading", uiLocale(locale))}</p> : null}
         {!online && !packReady && tab !== "guide" && tab !== "kit" ? (
           <p class="card" role="status">{OFFLINE_BASELINE}</p>
         ) : null}
@@ -1917,9 +1970,13 @@ export function App() {
               {Object.entries(NEED_GROUPS).map(([key, group]) => (
                 <button key={key} type="button" aria-pressed={mapNeed === key} onClick={() => { setMapNeed(key); setSheetOpen(true); setShowFallback(false); setPickMode(false); }}>
                   <Icon name={key === "medical" ? "hospital" : key === "supply" ? "supply" : "shelter"} size={18} />
-                  {group.label}
+                  {key === "medical" ? "醫療與 AED" : group.label}
                 </button>
               ))}
+              <button type="button" aria-pressed={mapNeed === "aed"} onClick={() => { setMapNeed("aed"); setSheetOpen(true); setShowFallback(false); setPickMode(false); }}>
+                <Icon name="hospital" size={18} />
+                AED
+              </button>
             </div>
             {(hereCounty === "雲林縣" || hereCounty === "嘉義縣" || hereCounty === "金門縣") ? (
               <p class="card map-gap" role="status">這個縣市的官方防空清冊這次沒有可用的本縣點位。地圖上的防空點可能在鄰近縣市，不代表附近沒有避難處。請看現場「防空避難」標示，並聽警方與村里通知。</p>
@@ -1935,6 +1992,8 @@ export function App() {
                 </details>
                 {layerOn.fault && !data?.["fault-zones.geojson"] ? <button onClick={downloadFaults}>下載選用的斷層敏感區圖層</button> : null}
                 {layerOn.gas && !data?.["gas.json"] ? <button onClick={downloadGas}>下載選用的中油加油站</button> : null}
+                {layerOn["tsunami-shelters"] && !data?.["tsunami-shelters.json"] ? <button onClick={downloadTsunamiShelters}>下載選用的適用海嘯收容處所</button> : null}
+                <p class="muted">適用海嘯的收容處所來自官方避難收容清冊。這不是海嘯潛勢區，也不是避難路線。</p>
                 {LAYERS.map(([key, label, color]) => (
                   <label key={key}>
                     <input
@@ -1943,7 +2002,8 @@ export function App() {
                       onChange={(e) => {
                         const on = e.target.checked;
                         setLayerOn({ ...layerOn, [key]: on });
-                        if (on && !dataRef.current?.[key + ".json"]) ensureLogical(key + ".json").catch((err) => setError(err.message || String(err)));
+                        if (on && key === "tsunami-shelters" && !dataRef.current?.["tsunami-shelters.json"]) downloadTsunamiShelters();
+                        else if (on && !dataRef.current?.[key + ".json"]) ensureLogical(key + ".json").catch((err) => setError(err.message || String(err)));
                       }}
                     />
                     <span class="layer-dot" style={{ background: color }} aria-hidden="true"></span>
@@ -2027,8 +2087,11 @@ export function App() {
                 {sheetOpen ? (
                   here ? (
                     <>
-                      <h3>最近的{(NEED_GROUPS[mapNeed] || NEED_GROUPS.shelter).label}</h3>
+                      <h3>{mapNeed === "aed" ? "最近的 AED" : mapNeed === "medical" ? "最近的醫院與 AED" : `最近的${(NEED_GROUPS[mapNeed] || NEED_GROUPS.shelter).label}`}</h3>
                       <p class="muted">{here.label}</p>
+                      {needPlaces[0] ? (
+                        <button class="primary" type="button" onClick={() => { setSelected(needPlaces[0]); location.hash = "#/walk/" + needPlaces[0].id; }}>帶我去最近的地點</button>
+                      ) : null}
                       {needPlaces.length ? needPlaces.map((item, index) => (
                         <button
                           class="near-item"
@@ -2044,9 +2107,6 @@ export function App() {
                           <span class="muted">{item.address}</span>
                         </button>
                       )) : <p class="muted">這附近還沒有可用的地點資料。</p>}
-                      {needPlaces[0] ? (
-                        <button class="primary" type="button" onClick={() => { setSelected(needPlaces[0]); location.hash = "#/walk/" + needPlaces[0].id; }}>帶我去最近的地點</button>
-                      ) : null}
                       <details>
                         <summary>消防、警察、應變中心</summary>
                         {SECONDARY_PLACES.map(([key, label]) => {
@@ -2078,19 +2138,6 @@ export function App() {
 
         {tab === "home" ? (
           <>
-            <LanguagePicker locale={locale} onChange={saveLocale} />
-            <AlertsPanel locale={locale} county={hereCounty || manualCounty || packCounty} online={online} />
-            <StoragePanel
-              evicted={evicted}
-              refreshDue={refreshDue}
-              persistNote={persistNote}
-              persistState={persistState}
-              packDate={manifest?.generatedAt || ""}
-              online={online}
-              onRedownload={() => downloadAll({ county: packCounty || manualCounty || hereCounty, fallback: !(packCounty || manualCounty || hereCounty) })}
-              onPersist={requestPersist}
-              onDismissRefresh={() => setRefreshDue(false)}
-            />
             <HomeScreen
               locale={locale}
               here={here}
@@ -2102,9 +2149,23 @@ export function App() {
                 setNearSheet(true);
                 if (!here) locate();
               }}
+              onAed={() => {
+                setMapNeed("aed");
+                setSheetOpen(true);
+                location.hash = "#/map";
+                if (!here) locate();
+              }}
+              onCheckin={() => { location.hash = "#/checkin"; }}
+              onPoster={() => { location.hash = "#/poster"; }}
+              onFamily={() => { location.hash = "#/family"; }}
               onSearch={() => { location.hash = "#/search"; }}
               onKit={() => { location.hash = "#/kit"; }}
               onGuide={() => { location.hash = "#/guide"; }}
+              onDownloadPack={() => {
+                location.hash = "#/more";
+                setTimeout(() => document.getElementById("offline-download")?.scrollIntoView({ block: "start" }), 250);
+              }}
+              onLocale={saveLocale}
             />
             {showOffer ? (
               <article class="card stack offer-card">
@@ -2123,6 +2184,18 @@ export function App() {
               </article>
             ) : null}
             {!online && !packReady ? <p class="card" role="status">{OFFLINE_BASELINE}</p> : null}
+            <AlertsPanel locale={locale} county={hereCounty || manualCounty || packCounty} online={online} />
+            <StoragePanel
+              evicted={evicted}
+              refreshDue={refreshDue}
+              persistNote={persistNote}
+              persistState={persistState}
+              packDate={manifest?.generatedAt || ""}
+              online={online}
+              onRedownload={() => downloadAll({ county: packCounty || manualCounty || hereCounty, fallback: !(packCounty || manualCounty || hereCounty) })}
+              onPersist={requestPersist}
+              onDismissRefresh={() => setRefreshDue(false)}
+            />
           </>
         ) : null}
 
@@ -2138,6 +2211,15 @@ export function App() {
             data={data}
             onLocate={locate}
             onNeed={(need) => { if (need) setMapNeed(need); }}
+            onNeedData={(logical) => ensureLogical(logical).catch((err) => setError(err.message || String(err)))}
+            onDownloadTsunami={downloadTsunamiShelters}
+            onDownloadNuclear={downloadNuclearRoutes}
+            tsunamiReady={!!data?.["tsunami-shelters.json"]}
+            nuclearReady={!!data?.["nuclear-routes.json"]}
+            onWalk={(place) => {
+              setSelected(place);
+              location.hash = "#/walk/" + place.id;
+            }}
             onOpenPlace={(place) => {
               setSelected(place);
               location.hash = "#/place/" + place.id;
@@ -2408,6 +2490,10 @@ export function App() {
             gasReady={!!data?.["gas.json"]}
             onDownloadFlood650={downloadFlood650}
             flood650Ready={!!data?.["flood-24h650.geojson"]}
+            onDownloadTsunami={downloadTsunamiShelters}
+            tsunamiReady={!!data?.["tsunami-shelters.json"]}
+            onDownloadNuclear={downloadNuclearRoutes}
+            nuclearReady={!!data?.["nuclear-routes.json"]}
             largeText={largeText}
             setLargeText={setLargeText}
             highContrast={highContrast}
@@ -2900,35 +2986,63 @@ function StoragePanel({ evicted, refreshDue, persistNote, persistState, packDate
   );
 }
 
-function HomeScreen({ locale, here, kit, easyMode, onNear, onSearch, onKit, onGuide }) {
+function HomeScreen({ locale, here, kit, easyMode, onNear, onAed, onCheckin, onPoster, onFamily, onSearch, onKit, onGuide, onDownloadPack, onLocale }) {
   const ui = uiLocale(locale);
   const progress = kitProgress(kit);
   const left = Math.max(0, progress.total - progress.done);
   const scenarioTitle = (item) => (ui === "en" ? t("scenario." + item.id, ui) : item.title);
+  const shortcuts = (
+    <div class="home-tools">
+      <button onClick={onAed}><Icon name="hospital" size={20} />{t("home.aed", ui)}</button>
+      <button onClick={onCheckin}>{t("home.checkin", ui)}</button>
+      <button onClick={onPoster}>{t("home.poster", ui)}</button>
+      <button onClick={onFamily}>{t("home.family", ui)}</button>
+      <button onClick={onKit}><Icon name="kit" size={20} />{ui === "en" ? `${t("home.kitLeft", ui)}: ${left}` : `避難包還有 ${left} 項沒準備`}</button>
+      <button onClick={onSearch}><Icon name="search" size={20} />{t("home.search", ui)}</button>
+      <button onClick={onGuide}><Icon name="guide" size={20} />{t("home.guide", ui)}</button>
+      <button onClick={onDownloadPack}>{t("home.download", ui)}</button>
+    </div>
+  );
+  const languageRow = (
+    <label class="field">
+      {t("lang.label", ui)}
+      <select value={locale} onChange={(e) => onLocale(e.target.value)}>
+        {CONTENT_LOCALES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+      </select>
+    </label>
+  );
   if (easyMode) {
     return (
       <section class="easy-home">
+        {languageRow}
         <h2 class="ask">{t("home.ask", ui)}</h2>
         <button class="primary" onClick={onNear}><Icon name="pin" size={22} />{t("home.where", ui)}</button>
+        <button class="primary" onClick={onAed}>{t("home.aed", ui)}</button>
+        <button class="primary" onClick={onCheckin}>{t("home.checkin", ui)}</button>
         {SCENARIOS.map((item) => (
           <button class="primary" key={item.id} onClick={() => { location.hash = "#/go/" + item.id; }}>
             <Icon name={item.icon} size={22} />
             {scenarioTitle(item)}
           </button>
         ))}
+        <button class="primary" onClick={onPoster}>{t("home.poster", ui)}</button>
+        <button class="primary" onClick={onFamily}>{t("home.family", ui)}</button>
         <button class="primary" onClick={onKit}><Icon name="kit" size={22} />{t("tab.kit", ui)}</button>
         <button class="primary" onClick={onGuide}><Icon name="guide" size={22} />{t("home.guide", ui)}</button>
+        <button class="primary" onClick={onDownloadPack}>{t("home.download", ui)}</button>
       </section>
     );
   }
   return (
     <section>
+      {languageRow}
       {here ? <p class="muted">{here.label}</p> : <p class="muted">{t("home.locateHint", ui)}</p>}
       <h2 class="ask">{t("home.ask", ui)}</h2>
       <button class="primary" onClick={onNear}>
         <Icon name="pin" size={22} />
         {t("home.where", ui)}
       </button>
+      {shortcuts}
       <div class="scenario-list">
         {SCENARIOS.map((item) => (
           <button class="scenario" key={item.id} onClick={() => { location.hash = "#/go/" + item.id; }}>
@@ -2940,16 +3054,11 @@ function HomeScreen({ locale, here, kit, easyMode, onNear, onSearch, onKit, onGu
           </button>
         ))}
       </div>
-      <div class="home-tools">
-        <button onClick={onKit}><Icon name="kit" size={20} />{ui === "en" ? `${t("home.kitLeft", ui)}: ${left}` : `避難包還有 ${left} 項沒準備`}</button>
-        <button onClick={onSearch}><Icon name="search" size={20} />{t("home.search", ui)}</button>
-        <button onClick={onGuide}><Icon name="guide" size={20} />{t("home.guide", ui)}</button>
-      </div>
     </section>
   );
 }
 
-function ScenarioScreen({ locale, id, ready, online, here, county, data, onLocate, onNeed, onOpenPlace, plainDefault }) {
+function ScenarioScreen({ locale, id, ready, online, here, county, data, onLocate, onNeed, onNeedData, onOpenPlace, onWalk, onDownloadTsunami, onDownloadNuclear, tsunamiReady, nuclearReady, plainDefault }) {
   const ui = uiLocale(locale);
   const scenario = scenarioById(id);
   const card = scenarioCard(id);
@@ -2958,7 +3067,15 @@ function ScenarioScreen({ locale, id, ready, online, here, county, data, onLocat
   const flood = scenario.id === "typhoon" && here
     ? floodAt(data?.["flood-24h350.geojson"], here.lon, here.lat)
     : null;
+  const tsunamiPlaces = useMemo(() => nearestTsunamiShelters(data, here, 3), [data, here]);
+  const epzPlace = here ? villageAt(data?.["epz-villages.geojson"], here.lon, here.lat) : null;
+  const nuclearRows = routesForVillage(data?.["nuclear-routes.json"], epzPlace);
   const [alertCache, setAlertCache] = useState(() => readAlertCache());
+  useEffect(() => {
+    if ((scenario.id === "nuclear" || scenario.id === "quake" || scenario.id === "tsunami") && !data?.["epz-villages.geojson"]) {
+      onNeedData?.("epz-villages.geojson");
+    }
+  }, [scenario.id, data]);
   useEffect(() => {
     if (scenario.id !== "typhoon" || !online) return undefined;
     let stop = false;
@@ -2974,12 +3091,77 @@ function ScenarioScreen({ locale, id, ready, online, here, county, data, onLocat
   }, [scenario.id, online]);
   const floodNotice = scenario.id === "typhoon" ? floodAlerts(alertCache?.alerts || [], county) : [];
   return (
-    <section class="stack">
+    <section class="stack scenario-page">
       <button class="back-link" onClick={() => { location.hash = "#/home"; }}>
         <Icon name="home" size={18} />
         {t("home.back", ui)}
       </button>
       <h2>{ui === "en" ? t("scenario." + scenario.id, ui) : scenario.title}</h2>
+      {scenario.id === "quake" || scenario.id === "tsunami" ? (
+        <article class="card stack" id="tsunami-answer">
+          <h3>這個位置是否在海嘯潛勢區</h3>
+          <p>{tsunamiZoneSummary({ here, zoneLoaded: false })}</p>
+          <p class="muted">這些是官方避難收容清冊裡，適用災害類別含海嘯的處所。這不是海嘯潛勢區，也不是避難路線。</p>
+          {!tsunamiReady ? <button type="button" onClick={onDownloadTsunami}>下載選用的適用海嘯收容處所</button> : <p class="muted">已保存適用海嘯的收容處所清單。</p>}
+          {tsunamiPlaces.map((item) => (
+            <button class="near-item" key={item.id} onClick={() => onOpenPlace({ ...item, type: item.type || "shelters" })}>
+              <strong>{item.name}</strong>
+              <span class="place-walk">{travelLine(item)}</span>
+              <span class="muted">{item.address}</span>
+            </button>
+          ))}
+          {scenario.id === "quake" ? <button type="button" onClick={() => { location.hash = "#/go/tsunami"; }}>若在海邊或聽到海嘯警報</button> : null}
+          <p class="muted">官方海嘯潛勢圖這次沒有可重製的下載檔。連線時可看 <a href="https://datahub.ncdr.nat.gov.tw/dataset/detail?pid=8a83d05a-27ac-42a7-ad17-ad0eca0e016a">國家災害防救科技中心海嘯潛勢資料說明</a>，並聽中央氣象署與村里通知。這裡只提供連結，不抓取那些網頁的內容。</p>
+        </article>
+      ) : null}
+      {scenario.layers.length ? (
+        <article class="card stack" id="where-to-go">
+          <h3>{t("scenario.nearby", ui)}</h3>
+          {scenario.id === "nuclear" ? <p class="muted">這裡列的是附近官方避難點，不是核安疏散路線。疏散文字在下面。</p> : null}
+          {beyondWalking(places) ? <p class="muted">最近的官方點超過步行距離時，仍列在這裡。較近的點附腳踏車與開車估算；很遠的點只列直線距離。</p> : null}
+          {!ready ? <p>{online ? t("scenario.placesLoading", ui) : t("scenario.placesOffline", ui)}</p> : null}
+          {ready && !here ? (
+            <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />{t("scenario.locate", ui)}</button>
+          ) : null}
+          {places[0] ? (
+            <button class="primary" type="button" onClick={() => onWalk(places[0])}>帶我去最近的地點</button>
+          ) : null}
+          {places.map((item, index) => (
+            <button class="near-item" key={item.id} onClick={() => onOpenPlace(item)}>
+              <span class="muted">{index + 1} · {layerLabel(item.type)}{item.hazards ? ` · ${item.hazards}` : ""}</span>
+              <strong>{item.name}</strong>
+              <span class="place-walk">{travelLine(item)}</span>
+              <span class="muted">{[item.county, item.address].filter(Boolean).join(" · ")}</span>
+            </button>
+          ))}
+          {ready && here && !places.length ? <p class="muted">這份官方清冊目前沒有可標示的點。請看現場標示，並聽現場人員指示。</p> : null}
+          <button onClick={() => { onNeed(scenario.need); location.hash = "#/map"; }}>
+            <Icon name="map" size={20} />
+            {t("scenario.openMap", ui)}
+          </button>
+        </article>
+      ) : null}
+      {scenario.id === "nuclear" ? (
+        <article class="card stack" id="nuclear-route">
+          <h3>這一里的核安疏散資料</h3>
+          {!data?.["epz-villages.geojson"] ? <p>核安計畫區村里資料還沒載入。載入後才能對照這個位置落在哪一里。</p> : null}
+          <p>{nuclearRouteSummary(epzPlace, nuclearRows, nuclearReady)}</p>
+          {!nuclearReady ? <button type="button" onClick={onDownloadNuclear}>下載選用的核安疏散文字</button> : null}
+          {nuclearRows.map((row) => (
+            <div class="quote" key={row.county + row.village}>
+              <strong>{row.county}{row.town}{row.village}</strong>
+              <p>集結點：{row.assembly || "簡表未列"}</p>
+              {row.registration ? <p>登記編管：{row.registration}</p> : null}
+              {row.protection ? <p>防護站：{row.protection}</p> : null}
+              {row.shelter ? <p>收容處所：{row.shelter}</p> : null}
+              {row.routeAvailable ? <p>官方路線文字：{row.route}</p> : <p>{row.routeGap}</p>}
+              <p class="muted">{row.source} · <a href={row.sourceUrl}>官方頁面</a></p>
+            </div>
+          ))}
+          <p class="muted">地圖不畫疏散路線，因為這次沒有官方路線圖資。路線若有，只顯示計畫裡的文字。軍事處所不列出。</p>
+          <p class="muted">新北市完整計畫：<a href="https://www.nusc.gov.tw/share/file/emergency/H~Q76vh8qScSmj7RLt~UsA__.pdf">115年5月修訂</a>。屏東縣計畫：<a href="https://www.nusc.gov.tw/share/file/emergency/gg-ijj6V~dLt4SflHs7rDw__.pdf">113年5月</a>。基隆市簡表：<a href="https://www.nusc.gov.tw/share/file/emergency/DtlHp7RWYAeHxEdGkzbNFQ__.pdf">114年7月17日核定</a>。</p>
+        </article>
+      ) : null}
       <p class="review-status">{reviewText(scenario.cardId, ui)}</p>
       <p>{ui === "en" ? t("guide.intro", ui) : `${scenario.hint}。${t("guide.intro", ui)}`}</p>
       <CardPlain
@@ -3035,29 +3217,6 @@ function ScenarioScreen({ locale, id, ready, online, here, county, data, onLocat
       ) : null}
       {scenario.id === "outage" ? (
         <p class="card">供水站清冊的狀態是下載當下的資料。多數站點平時未開設，不能當成現在已經可以取水。開設與否以現場與自來水事業單位公告為準。沒有官方座標的站點只供搜尋。<a href="https://web.water.gov.tw/wateroff/">台灣自來水公司停水與臨時供水站查詢</a>　<a href="https://twmc.water.gov.taipei/twm2/twdmap/supply.html">臺北自來水事業處緊急取水站</a></p>
-      ) : null}
-      {scenario.layers.length ? (
-        <>
-          <h3>{t("scenario.nearby", ui)}</h3>
-          {beyondWalking(places) ? <p class="muted">最近的官方點超過步行距離時，仍列在這裡。較近的點附腳踏車與開車估算；很遠的點只列直線距離。</p> : null}
-          {!ready ? <p class="card">{online ? t("scenario.placesLoading", ui) : t("scenario.placesOffline", ui)}</p> : null}
-          {ready && !here ? (
-            <button class="primary" onClick={onLocate}><Icon name="locate" size={20} />{t("scenario.locate", ui)}</button>
-          ) : null}
-          {places.map((item, index) => (
-            <button class="near-item" key={item.id} onClick={() => onOpenPlace(item)}>
-              <span class="muted">{index + 1} · {layerLabel(item.type)}{item.hazards ? ` · ${item.hazards}` : ""}</span>
-              <strong>{item.name}</strong>
-              <span class="place-walk">{travelLine(item)}</span>
-              <span class="muted">{[item.county, item.address].filter(Boolean).join(" · ")}</span>
-            </button>
-          ))}
-          {ready && here && !places.length ? <p class="muted">這份官方清冊目前沒有可標示的點。請看現場標示，並聽現場人員指示。</p> : null}
-          <button onClick={() => { onNeed(scenario.need); location.hash = "#/map"; }}>
-            <Icon name="map" size={20} />
-            {t("scenario.openMap", ui)}
-          </button>
-        </>
       ) : null}
       {scenario.radio ? (
         <button class="primary" onClick={() => {
@@ -3198,7 +3357,7 @@ function ReadyPanel({ ready, manifest, family, persistState, estimate, county, u
   );
 }
 
-function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, elderMode, setElderMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus, locale, onLocale }) {
+function More({ manifest, family, onFamily, theme, setTheme, persistState, estimate, installEvent, onDownloadCounty, onDownload, countyBytes, coreBytes, packReady, onDownloadFaults, faultReady, onDownloadGas, gasReady, onDownloadFlood650, flood650Ready, onDownloadTsunami, tsunamiReady, onDownloadNuclear, nuclearReady, largeText, setLargeText, highContrast, setHighContrast, easyMode, setEasyMode, elderMode, setElderMode, onPrint, onImportBasemap, updateDiff, ready, counties, defaultCounty, onExportFamily, onExportCounty, onImport, shareStatus, locale, onLocale }) {
   const [keepFamily, setKeepFamily] = useState(true);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeDone, setRemoveDone] = useState("");
@@ -3230,7 +3389,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
       <article class="card stack">
         <h2>家庭應變計畫</h2>
         <p>只存在這支手機，不會上傳。請另外寫在紙上，因為手機可能沒電。</p>
-        <p class="muted">{family?.members || family?.meet1 ? "已有寫下的內容，可以繼續填。" : "還沒填。可以一步一步寫，也可以跳過。"}</p>
+        <p class="muted">{familyHasContent(family) ? "已有寫下的內容，可以繼續填。每一家分開記。" : "還沒填。可以先記自己家，也可以另記爸媽家。"}</p>
         <button class="primary" onClick={() => { location.hash = "#/family"; }}>打開家庭應變計畫</button>
         <button onClick={() => { location.hash = "#/checkin"; }}>報平安簡訊</button>
         <button onClick={() => { location.hash = "#/poster"; }}>印村里海報</button>
@@ -3256,7 +3415,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <h2>離線資料</h2>
         <p>{packReady ? "已可離線" : "線上模式，尚未離線"}</p>
         <p class="muted">全國資料和選用圖層可以之後再下載。第一次開啟不會自動下載。</p>
-        <button class="primary" onClick={onDownloadCounty}>{countyBytes ? `下載縣市離線包（約 ${Math.round(countyBytes / 1024)} KB）` : "下載縣市離線包"}</button>
+        <button id="offline-download" class="primary" onClick={onDownloadCounty}>{countyBytes ? `下載縣市離線包（約 ${Math.round(countyBytes / 1024)} KB）` : "下載縣市離線包"}</button>
         <button onClick={onDownload}>{coreBytes ? `下載全國資料（約 ${Math.round(coreBytes / 1024)} KB）` : "下載全國資料"}</button>
       </article>
 
@@ -3296,7 +3455,7 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         <p class="muted">{persistExplanation(isIos(navigator.userAgent))}</p>
         {manifest?.generatedAt ? <p>資料日期：{formatWhen(manifest.generatedAt)}</p> : null}
         {manifest ? <p>核心資料約 {(manifest.totalDataBytes / 1048576).toFixed(1)} MB（不含詳細底圖）。</p> : null}
-        {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區、中油加油站、淹水 650 毫米圖層。斷層圖層是範圍，不是斷層線。</p> : null}
+        {manifest?.optionalDataBytes ? <p>選用下載約 {(manifest.optionalDataBytes / 1048576).toFixed(1)} MB：活動斷層地質敏感區、中油加油站、淹水 650 毫米圖層、適用海嘯的收容處所、核安疏散文字。斷層圖層是範圍，不是斷層線。海嘯收容處所不是潛勢區。核安資料是文字，地圖不畫路線。</p> : null}
         {manifest?.hospitals ? <p>急救責任醫院 {manifest.hospitals.listCount || 0} 家，其中 {manifest.hospitals.withPoint || 0} 家有官方座標，其餘保留地址供搜尋。</p> : null}
         {manifest?.epz ? <p>核安計畫區村里 {manifest.epz.count || 0} 個，由公告名單套疊村里界產生。</p> : null}
         {manifest?.basemap ? (
@@ -3311,7 +3470,10 @@ function More({ manifest, family, onFamily, theme, setTheme, persistState, estim
         ) : null}
         <button onClick={onDownloadGas}>{gasReady ? "已保存中油加油站" : "下載選用的中油加油站"}</button>
         <button onClick={onDownloadFlood650}>{flood650Ready ? "已保存淹水 650 毫米圖層" : "下載選用的淹水 650 毫米圖層"}</button>
+        <button onClick={onDownloadTsunami}>{tsunamiReady ? "已保存適用海嘯的收容處所" : "下載選用的適用海嘯收容處所"}</button>
+        <button onClick={onDownloadNuclear}>{nuclearReady ? "已保存核安疏散文字" : "下載選用的核安疏散文字"}</button>
         <p class="muted">中油加油站只含官方開放資料裡的自營站與加盟站，不是全部品牌。</p>
+        <p class="muted">適用海嘯的收容處所不是海嘯潛勢區。核安疏散文字沒有官方路線圖資，所以地圖不畫線。</p>
         {installEvent ? <button onClick={() => installEvent.prompt()}>安裝到手機</button> : null}
         <p>iPhone 請用 Safari 的分享選單「加入主畫面」。</p>
         <label class="field">
